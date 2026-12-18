@@ -298,7 +298,7 @@
                               Checked="MissingNameSetting_Toggled" Unchecked="MissingNameSetting_Toggled">
                         Group by correction parameter
                     </CheckBox>
-                    <TextBlock Style="{StaticResource HintText}">Define a parameter for material volume corrections</TextBlock>
+                    <TextBlock Style="{StaticResource HintText}" TextWrapping="Wrap">Define a parameter for material volume corrections, e.g. *0.30. Use [1]*0.30;[2]*0.20 to correct single layers of a wall, floor or roof (counted from 0).</TextBlock>
                     <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="170"/>

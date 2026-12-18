@@ -80,6 +80,9 @@ namespace CarboLifeRevit
                 newCarboElement.Volume = Math.Round(setVolume, 4);
                 newCarboElement.Area = Math.Round(setArea, 4);
 
+                //A layered correction ("[1]*0.30") becomes this material's own formula.
+                applyLayerCorrection(doc, el, newCarboElement, materialId.LongValue().ToString());
+
             }
             catch
                 {
@@ -353,7 +356,7 @@ namespace CarboLifeRevit
                     }
 
                     if (result.Count > 0)
-                        return result;
+                        return clearLayerCorrections(result);
                 }
 
                 //IF this doesnt return in volumes, use the geometry based volume:
@@ -429,7 +432,7 @@ namespace CarboLifeRevit
                 {
                     cel.Volume = Utils.convertToCubicMtrs(cel.Volume);
                 }
-                return result;
+                return clearLayerCorrections(result);
             }
             catch (Exception ex)
             {
@@ -438,6 +441,69 @@ namespace CarboLifeRevit
 
              return null;
 
+        }
+
+        /// <summary>
+        /// Turns a layered correction ("[1]*0.30;[2]*0.20", see CarboLayerCorrection) into the
+        /// ordinary correction of the one material this CarboElement holds. Any other correction
+        /// is left exactly as it was read.
+        ///
+        /// The layers come from the compound structure of the element's type: walls, floors,
+        /// roofs and ceilings. An element without one has no layers, so a layered formula on it
+        /// corrects nothing.
+        /// </summary>
+        private static void applyLayerCorrection(Document doc, Element el, CarboElement carboElement, string materialKey)
+        {
+            if (carboElement == null || CarboLayerCorrection.IsLayered(carboElement.Correction) == false)
+                return;
+
+            List<string> layerMaterials = null;
+            List<double> layerWidths = null;
+
+            try
+            {
+                HostObjAttributes hostType = doc.GetElement(el.GetTypeId()) as HostObjAttributes;
+                CompoundStructure structure = hostType?.GetCompoundStructure();
+
+                if (structure != null)
+                {
+                    layerMaterials = new List<string>();
+                    layerWidths = new List<double>();
+
+                    foreach (CompoundStructureLayer layer in structure.GetLayers())
+                    {
+                        layerMaterials.Add(layer.MaterialId.LongValue().ToString());
+                        layerWidths.Add(layer.Width);
+                    }
+                }
+            }
+            catch
+            {
+                layerMaterials = null;
+                layerWidths = null;
+            }
+
+            carboElement.Correction = CarboLayerCorrection.ForMaterial(carboElement.Correction, layerMaterials, layerWidths, materialKey);
+        }
+
+        /// <summary>
+        /// The elements read from their geometry (railings, ramps, curtain panels and the like)
+        /// have no layers, so a layered correction on them applies to nothing. Cleared rather
+        /// than left as text no expression can be made of, which would still mark the group
+        /// "Corrected".
+        /// </summary>
+        private static List<CarboElement> clearLayerCorrections(List<CarboElement> elements)
+        {
+            if (elements == null)
+                return elements;
+
+            foreach (CarboElement element in elements)
+            {
+                if (CarboLayerCorrection.IsLayered(element.Correction))
+                    element.Correction = "";
+            }
+
+            return elements;
         }
 
         private static List<CarboElement> addToCarboElement(List<CarboElement> result, string materialName,string materialCategoryName, double volume, Element el, Document doc, CarboGroupSettings settings)
