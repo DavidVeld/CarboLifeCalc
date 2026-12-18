@@ -271,7 +271,7 @@ namespace CarboLifeAPI.Data
             A5AreaFactor = 20; //kg CO₂e per m2
 
             //Social
-            SocialCost = 150;
+            SocialCost = DefaultSocialCostPerTCO2;
 
             //New projects don't need to be saved
             justSaved = true;
@@ -1436,6 +1436,38 @@ namespace CarboLifeAPI.Data
             return result;
         }
 
+        // Equivalence factors used in the summary text (getGeneralText).
+        // Sources and derivations are documented in the wiki (05. The Calculation, Equivalences).
+
+        /// <summary>
+        /// Average UK car, one year: DESNZ 2025 average car (unknown fuel) ~0.17 kgCO2e/km incl. well-to-tank,
+        /// times ~11,300 km/year (DfT National Travel Survey, ~7,000 miles/car/year).
+        /// </summary>
+        public const double EquivalenceTCO2PerCarYear = 2.0;
+
+        /// <summary>
+        /// One passenger, one-way London to New York: ~5,570 km great circle + 8% DESNZ uplift = ~6,000 km,
+        /// times the DESNZ 2025 long-haul average-cabin factor incl. radiative forcing (0.153 kgCO2e/pkm).
+        /// </summary>
+        public const double EquivalenceTCO2PerFlight = 0.9;
+
+        /// <summary>
+        /// Trees (Spruce or Fir) needed to absorb one tonne of CO2e over 30 years: ~0.1 tCO2e stored per planted tree
+        /// by year 30 in a UK conifer stand (Woodland Carbon Code lookup tables, moderate yield class).
+        /// </summary>
+        public const double EquivalenceTreesPerTCO2 = 10;
+
+        /// <summary>
+        /// Mortality cost of carbon: 4,434 tCO2e emitted in 2020 causes one excess death globally by 2100
+        /// (Bressler 2021, Nature Communications 12:4467, central estimate, DICE baseline scenario).
+        /// </summary>
+        public const double EquivalenceTCO2PerDeath = 4434;
+
+        /// <summary>
+        /// Default social cost of carbon per tCO2e for new projects: UK Green Book central value for 2026 (£264, 2020 prices).
+        /// </summary>
+        public const double DefaultSocialCostPerTCO2 = 264;
+
         public string getGeneralText()
         {
             CarboSettings carboSettings = new CarboSettings();
@@ -1454,16 +1486,17 @@ namespace CarboLifeAPI.Data
 
             //Get the social carbon costs
             double socialCarbonCost = Math.Round(this.SocialCost * calculatedCo2, 0, MidpointRounding.AwayFromZero);
-            //DOuble 4,434 tCo2/death
-            double carbonDeathCost = Math.Round(calculatedCo2 / 4.434, 0, MidpointRounding.AwayFromZero);
-            
-            double carCarbon = Math.Round(calculatedCo2 / 1.80, 2);
-            double planeCarbon = Math.Round(calculatedCo2 / 2.22, 2);
-            double mealCarbon = Math.Round(calculatedCo2 / 1.40, 2);
+            //Most projects emit far less than 4,434 tCO2e, so keep two decimals rather than rounding them to zero people.
+            double carbonDeathCost = Math.Round(calculatedCo2 / EquivalenceTCO2PerDeath, 2, MidpointRounding.AwayFromZero);
+            string carbonDeathText = carbonDeathCost < 10 ? carbonDeathCost.ToString("0.##") : carbonDeathCost.ToString("N0");
+
+            double carCarbon = Math.Round(calculatedCo2 / EquivalenceTCO2PerCarYear, 2);
+            double planeCarbon = Math.Round(calculatedCo2 / EquivalenceTCO2PerFlight, 2);
+            double treesNeeded = Math.Round(calculatedCo2 * EquivalenceTreesPerTCO2, 0);
 
             string peopleUnits = "people";
 
-            if(Math.Round(carbonDeathCost, 0) <= 1)
+            if(carbonDeathCost == 1)
             {
                 peopleUnits = "person";
             }
@@ -1490,28 +1523,27 @@ namespace CarboLifeAPI.Data
             generalText += Environment.NewLine;
             if (showCars == true)
             {
-                generalText += "The calculated value equals to: " + carCarbon.ToString() + " average car emission per year (1.80 tCO₂e/car).(UK)" + Environment.NewLine;
+                generalText += "This equals the emissions of " + carCarbon.ToString() + " average UK cars driven for one year (" + EquivalenceTCO2PerCarYear.ToString("0.0") + " tCO₂e/car/year)" + Environment.NewLine;
             }
 
             if (showPlanes == true)
             {
-                generalText += "This is equivalent to " + planeCarbon.ToString() + " one-way flights from London to New York (2.22 tCO₂e/flight)" + Environment.NewLine;
-
+                generalText += "This is equivalent to " + planeCarbon.ToString() + " passengers flying one-way from London to New York (" + EquivalenceTCO2PerFlight.ToString("0.0") + " tCO₂e/passenger)" + Environment.NewLine;
             }
 
             if (showTrees == true)
             {
-                generalText += "This requires " + Math.Round((calculatedCo2 * 40), 0) + " trees (Spruce or Fir) to grow for at least 30 years" + Environment.NewLine;
+                generalText += "Absorbing this would take " + treesNeeded.ToString("N0") + " trees (Spruce or Fir) growing for 30 years (" + EquivalenceTreesPerTCO2.ToString("0") + " trees/tCO₂e)" + Environment.NewLine;
             }
 
             if (showSCC == true)
             {
-                generalText += "The Social Carbon Cost of this project is: " + this.valueUnit + " " + socialCarbonCost.ToString("N") + Environment.NewLine;
+                generalText += "The Social Carbon Cost of this project is: " + this.valueUnit + " " + socialCarbonCost.ToString("N") + " (at " + this.valueUnit + " " + this.SocialCost.ToString("N0") + "/tCO₂e)" + Environment.NewLine;
             }
 
             if (showDeaths == true)
             {
-                generalText += "Between now and 2100 this will likely cause the death of: " + Math.Round(carbonDeathCost, 0) + " " + peopleUnits + Environment.NewLine;
+                generalText += "Between now and 2100 this is estimated to cause the death of: " + carbonDeathText + " " + peopleUnits + " (" + EquivalenceTCO2PerDeath.ToString("N0") + " tCO₂e/death, Bressler 2021)" + Environment.NewLine;
             }
 
             result = generalText;
