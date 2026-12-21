@@ -364,7 +364,7 @@ namespace CarboLifeRevit
             {
                 const int maxIds = 20;
 
-                string message = CarboRevitUtils.unreadElements.Count + " element(s) could not be read and are not in the calculation." +
+                string message = CarboRevitUtils.unreadElements.Count + " element(s) could not be read completely. All or part of them is missing from the calculation." +
                     Environment.NewLine + Environment.NewLine +
                     "Element ids: " + string.Join(", ", CarboRevitUtils.unreadElements.Take(maxIds));
 

@@ -729,7 +729,7 @@ namespace CarboLifeAPI
 
                 html += "<DIV class=\"doc-meta\">";
                 if (!string.IsNullOrWhiteSpace(carboProject.Number))
-                    html += "<span>" + carboProject.Number + "</span>";
+                    html += "<span>" + esc(carboProject.Number) + "</span>";
                 if (!string.IsNullOrWhiteSpace(carboProject.Category))
                     html += "<span>" + esc(carboProject.Category) + "</span>";
                 html += "<span>GIA " + Fmt(carboProject.Area, 2) + " m<SUP>2</SUP></span>";

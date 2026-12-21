@@ -565,6 +565,9 @@ namespace CarboLifeAPI.Data
             Dictionary<CarboElement, KeyValuePair<CarboGroup, CarboElement>> moved =
                 new Dictionary<CarboElement, KeyValuePair<CarboGroup, CarboElement>>();
 
+            //The groups made during this update, with the group each was made after.
+            Dictionary<CarboGroup, CarboGroup> madeAfter = new Dictionary<CarboGroup, CarboGroup>();
+
             //Clear the project so we can track the updates.
             foreach (CarboElement ce in elementList)
             {
@@ -637,7 +640,7 @@ namespace CarboLifeAPI.Data
                             KeyValuePair<CarboGroup, CarboElement> origin;
 
                             if (moved.TryGetValue(ceNew, out origin) == true)
-                                NewGroupLike(origin.Key, origin.Value, ceNew);
+                                NewGroupLike(origin.Key, origin.Value, ceNew, madeAfter);
                             else
                             {
                                 //The same material in the same category has been mapped already, by
@@ -647,7 +650,7 @@ namespace CarboLifeAPI.Data
                                         e.Category == ceNew.Category && e.MaterialName == ceNew.MaterialName));
 
                                 if (similar != null)
-                                    NewGroupLike(similar, null, ceNew);
+                                    NewGroupLike(similar, null, ceNew, madeAfter);
                                 else
                                     this.NewGroup(ceNew);
                             }
@@ -703,7 +706,7 @@ namespace CarboLifeAPI.Data
                 }
             }
 
-            updateAllowances(allowances, groupsBefore);
+            updateAllowances(allowances, groupsBefore, madeAfter);
 
             //getElementsFromGroups;
 
@@ -749,11 +752,16 @@ namespace CarboLifeAPI.Data
         /// <param name="source">The group to follow</param>
         /// <param name="ceOld">The element as it was in that group, null when it is a new element</param>
         /// <param name="ceNew">The element as it is in the model now</param>
-        private void NewGroupLike(CarboGroup source, CarboElement ceOld, CarboElement ceNew)
+        /// <param name="madeAfter">Records which group the new one was made after</param>
+        private void NewGroupLike(CarboGroup source, CarboElement ceOld, CarboElement ceNew,
+            Dictionary<CarboGroup, CarboGroup> madeAfter)
         {
             CarboGroup newGroup = source.Clone() as CarboGroup;
 
-            newGroup.Category = ceNew.Category;
+            //The category can be typed over in the app, so it stays unless the model's has changed.
+            if (ceOld == null || ceOld.Category != ceNew.Category)
+                newGroup.Category = ceNew.Category;
+
             newGroup.SubCategory = ceNew.SubCategory;
             newGroup.isExisting = ceNew.isExisting;
             newGroup.isDemolished = ceNew.isDemolished;
@@ -776,6 +784,9 @@ namespace CarboLifeAPI.Data
             newGroup.AllElements.Add(ceNew);
 
             this.AddGroup(newGroup);
+
+            CarboGroup original;
+            madeAfter[newGroup] = madeAfter.TryGetValue(source, out original) ? original : source;
         }
 
         private bool insertinGroups(CarboElement ceNew)
@@ -924,7 +935,10 @@ namespace CarboLifeAPI.Data
             if (existingElements.TryGetValue(ceNew.Id, out sameId) == false)
                 return false;
 
-            foreach (KeyValuePair<CarboGroup, CarboElement> existing in sameId)
+            //An element can be there more than once, in several subcategories or split groups. The one
+            //it still matches in full comes first, so the others are not taken for a change.
+            foreach (KeyValuePair<CarboGroup, CarboElement> existing in sameId.OrderBy(e =>
+                belongTogether(e.Key, e.Value, ceNew) ? 0 : 1))
             {
                 CarboElement ceOld = existing.Value;
 
@@ -992,21 +1006,24 @@ namespace CarboLifeAPI.Data
         /// the previous import.
         ///
         /// A group that is there is refilled rather than made again, so a material or a rate the
-        /// user has changed on it stays. A group whose parent is gone goes too, and a parent this
-        /// update added gets the allowances the project was already using. A parent that had none
-        /// before is left without: the user may have deleted it.
+        /// user has changed on it stays. A group whose parent is gone goes too. A parent made after
+        /// another group follows that group's allowances, with what the user changed on them, and
+        /// an entirely new parent gets the ones the project was already using. A parent that had
+        /// none before is left without: the user may have deleted it.
         /// </summary>
         /// <param name="allowances">The kinds of allowance the project had before the update</param>
         /// <param name="groupsBefore">The groups the project had before the update</param>
-        private void updateAllowances(Dictionary<CarboGroupOrigin, CarboMaterial> allowances, List<CarboGroup> groupsBefore)
+        /// <param name="madeAfter">The groups this update made after another one, with that one</param>
+        private void updateAllowances(Dictionary<CarboGroupOrigin, CarboMaterial> allowances, List<CarboGroup> groupsBefore,
+            Dictionary<CarboGroup, CarboGroup> madeAfter)
         {
             if (allowances.Count == 0)
                 return;
 
             foreach (CarboGroup allowance in getGroupList.Where(g => g.IsAutoGenerated()).ToList())
             {
-                //Nothing says which group it belongs to, so there is nothing to refill it from.
-                if (string.IsNullOrEmpty(allowance.VolumeLink) == true)
+                //Without either there is nothing to refill it from, or with.
+                if (string.IsNullOrEmpty(allowance.VolumeLink) == true || allowance.Material == null)
                     continue;
 
                 CarboGroup parent = getGroupList.FirstOrDefault(g =>
@@ -1036,8 +1053,25 @@ namespace CarboLifeAPI.Data
                 if (parent.IsAutoGenerated() == true || parent.Material == null)
                     continue;
 
+                CarboGroup source;
+                madeAfter.TryGetValue(parent, out source);
+
                 foreach (KeyValuePair<CarboGroupOrigin, CarboMaterial> allowance in allowances)
                 {
+                    if (source != null)
+                    {
+                        foreach (CarboGroup existing in groupsBefore.Where(g =>
+                            g.Origin == allowance.Key && g.Material != null && g.VolumeLink == source.Id.ToString()))
+                        {
+                            CarboGroup followed = getAllowanceLike(existing, source, parent);
+
+                            if (followed != null)
+                                newAllowances.Add(followed);
+                        }
+
+                        continue;
+                    }
+
                     CarboGroup newAllowance = null;
 
                     if (allowance.Key == CarboGroupOrigin.Reinforcement &&
@@ -1066,6 +1100,51 @@ namespace CarboLifeAPI.Data
             }
 
             AddGroups(newAllowances);
+        }
+
+        /// <summary>
+        /// The allowance of one group, made again for a group that was made after it.
+        /// </summary>
+        /// <param name="allowance">The reinforcement or connection group to follow</param>
+        /// <param name="source">The group that allowance belongs to</param>
+        /// <param name="parent">The group that needs one like it</param>
+        private CarboGroup getAllowanceLike(CarboGroup allowance, CarboGroup source, CarboGroup parent)
+        {
+            string sourceCorrection = source.Correction ?? "";
+            string correction = allowance.Correction ?? "";
+
+            //Another reinforcement rate in the model replaces the one that was there.
+            if (allowance.Origin == CarboGroupOrigin.Reinforcement &&
+                RevitImportSettings.mapReinforcement == true && source.RcDensity != parent.RcDensity)
+                return getRCGroup(parent, allowance.Material);
+
+            CarboGroup result = allowance.Clone() as CarboGroup;
+
+            result.VolumeLink = parent.Id.ToString();
+            result.SubCategory = parent.SubCategory;
+            result.Grade = parent.Grade;
+            result.RcDensity = parent.RcDensity;
+            result.isExisting = parent.isExisting;
+            result.isDemolished = parent.isDemolished;
+            result.isSubstructure = parent.isSubstructure;
+            result.additionalData = parent.additionalData;
+
+            //An allowance's correction is its parent's with its own share behind it. One that does
+            //not start that way was typed in by the user, and is kept as it is.
+            if (correction.StartsWith(sourceCorrection, StringComparison.Ordinal) == true)
+                result.Correction = (parent.Correction ?? "") + correction.Substring(sourceCorrection.Length);
+
+            const string substructureNote = " (Substructure)";
+            string description = (result.Description ?? "").Replace(substructureNote, "");
+            result.Description = parent.isSubstructure ? description + substructureNote : description;
+
+            double rate = allowance.AllElements.Count > 0 ? allowance.AllElements[0].rcDensity : allowance.RcDensity;
+
+            result.AllElements = parent.AllElements
+                .Select(ce => getAllowanceElement(ce, allowance.Material, allowance.Origin, rate))
+                .ToList();
+
+            return result;
         }
 
         /// <summary>

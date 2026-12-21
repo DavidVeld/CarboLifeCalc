@@ -105,7 +105,9 @@ namespace CarboLifeAPI
             catch (Exception ex) when (ex is IOException || ex is PlatformNotSupportedException)
             {
                 //In use by something else, so the original is untouched and the save has failed.
-                if (DataExportUtils.IsFileLocked(path) == true)
+                //IsFileLocked also says yes to a file that is not there, and then the temporary
+                //file is the only one left.
+                if (File.Exists(path) == true && DataExportUtils.IsFileLocked(path) == true)
                 {
                     File.Delete(temporary);
                     throw;
