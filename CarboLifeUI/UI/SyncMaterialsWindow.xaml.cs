@@ -367,24 +367,22 @@ namespace CarboLifeUI.UI
                     string filename = System.IO.Path.GetFileNameWithoutExtension(filetarget);
                     try
                     {
-                        if (File.Exists(filetarget))
-                            File.Delete(filetarget);
+                        //To a temporary file first, so a failed download leaves an earlier one alone.
+                        string partial = System.IO.Path.GetTempFileName();
 
                         using (WebClient wc = new WebClient())
                         {
-                            //request.UserAgent = @"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/51.0.2704.106 Safari/537.36";
                             wc.Headers.Add("user-agent", @"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/51.0.2704.106 Safari/537.36");
-                            
-                            //wc.DownloadProgressChanged += wc_DownloadProgressChanged;
-                            wc.DownloadFileAsync(
-                                // Param1 = Link of file
-                                new System.Uri("https://davidveld.nl/data/" + file),
-                                // Param2 = Path to save
-                                filetarget
-                            );
-                            //lastdownloadedfile = System.IO.Path.GetFileNameWithoutExtension(filetarget);
-                            wc.Dispose();
+
+                            //Waits for the file. DownloadFileAsync returned at once, so the list below
+                            //was refreshed before the file was there and a failure was never reported.
+                            wc.DownloadFile(new System.Uri("https://davidveld.nl/data/" + file), partial);
                         }
+
+                        if (File.Exists(filetarget))
+                            File.Delete(filetarget);
+
+                        File.Move(partial, filetarget);
                     }
                     catch (Exception ex)
                     {

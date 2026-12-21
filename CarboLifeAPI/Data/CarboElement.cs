@@ -54,6 +54,15 @@ namespace CarboLifeAPI.Data
         public string GUID { get; set; }
 
 
+        /// <summary>
+        /// The correction and the grade as they were read from the model. Correction and Grade
+        /// cannot answer that: the calculation overwrites both, with the group's correction and the
+        /// matched material's grade. An update from Revit compares these to see what changed in the
+        /// model. Null in a file saved before they existed, which means not known.
+        /// </summary>
+        public string ImportedCorrection { get; set; }
+        public string ImportedGrade { get; set; }
+
         //public CarboMaterial Material {get;set; }
 
         [NonSerialized]
@@ -111,6 +120,19 @@ namespace CarboLifeAPI.Data
             Grade = carboMaterial.Grade;
         }
         
+        /// <summary>
+        /// Records the correction and grade the model gave this element, before the calculation
+        /// overwrites them. Does nothing when they are recorded already.
+        /// </summary>
+        internal void RememberImportedValues()
+        {
+            if (ImportedCorrection == null)
+                ImportedCorrection = Correction ?? "";
+
+            if (ImportedGrade == null)
+                ImportedGrade = Grade ?? "";
+        }
+
         internal void Calculate(CarboMaterial material)
         {
             if(material != null)
@@ -189,6 +211,8 @@ namespace CarboLifeAPI.Data
             clone.Grade = this.Grade;
             clone.rcDensity = this.rcDensity;
             clone.GUID = this.GUID;
+            clone.ImportedCorrection = this.ImportedCorrection;
+            clone.ImportedGrade = this.ImportedGrade;
 
             clone.ECI = this.ECI;
             clone.EC = this.EC;
@@ -234,6 +258,8 @@ namespace CarboLifeAPI.Data
             clone.Grade = this.Grade;
             clone.rcDensity = this.rcDensity;
             clone.GUID = this.GUID;
+            clone.ImportedCorrection = this.ImportedCorrection;
+            clone.ImportedGrade = this.ImportedGrade;
 
             clone.isDemolished = this.isDemolished;
             clone.isExisting = this.isExisting;

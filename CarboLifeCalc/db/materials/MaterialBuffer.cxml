@@ -136,15 +136,15 @@ Set Value by user as: 0kgCO₂/kg
       <EPDurl>https://www.greenbooklive.com/pdfdocs/en15804epd/BREGENEPD000492.pdf</EPDurl>
       <Grade />
       <Density>476</Density>
-      <ECI>1.955</ECI>
-      <getVolumeECI>930.58</getVolumeECI>
+      <ECI>0.3500000000000001</ECI>
+      <getVolumeECI>166.60000000000005</getVolumeECI>
       <ECI_A1A3>0.225</ECI_A1A3>
       <ECI_A4>0.061</ECI_A4>
       <ECI_A5>0</ECI_A5>
       <ECI_B1B5>0</ECI_B1B5>
       <ECI_C1C4>1.669</ECI_C1C4>
       <ECI_D>0</ECI_D>
-      <ECI_Seq>0</ECI_Seq>
+      <ECI_Seq>-1.605</ECI_Seq>
       <ECI_Mix>0</ECI_Mix>
       <WasteFactor>11.1</WasteFactor>
       <isLocked>false</isLocked>

@@ -223,17 +223,18 @@ namespace CarboLifeAPI
 
                 html += "<TR class=\"hrow\"><TD>Item</TD><TD>tCO<SUB>2</SUB>e</TD></TR>";
 
+                //A0GlobalUncert is in kgCO2e, the three below it are in tCO2e already.
                 html += "<TR><TD width=" + 150 + "><B>" + "A0:" + "</B></TD>" + System.Environment.NewLine;
-                html += "<TD>" + carboProject.A0GlobalUncert + " </TD></TR>" + System.Environment.NewLine;
+                html += "<TD>" + Math.Round(carboProject.A0GlobalUncert / 1000, 2) + " </TD></TR>" + System.Environment.NewLine;
 
                 html += "<TR><TD width=" + 150 + "><B>" + "A5:" + "</B></TD>" + System.Environment.NewLine;
-                html += "<TD>" + carboProject.A5Global + " </TD></TR>" + System.Environment.NewLine;
+                html += "<TD>" + Math.Round(carboProject.A5Global, 2) + " </TD></TR>" + System.Environment.NewLine;
 
                 html += "<TR><TD width=" + 150 + "><B>" + "C1:" + "</B></TD>" + System.Environment.NewLine;
-                html += "<TD>" + carboProject.C1Global + " </TD></TR>" + System.Environment.NewLine;
+                html += "<TD>" + Math.Round(carboProject.C1Global, 2) + " </TD></TR>" + System.Environment.NewLine;
 
                 html += "<TR><TD width=" + 150 + "><B>" + "B6-B7:" + "</B></TD>" + System.Environment.NewLine;
-                html += "<TD>" + carboProject.b675Global + " </TD></TR>" + System.Environment.NewLine;
+                html += "<TD>" + Math.Round(carboProject.b675Global, 2) + " </TD></TR>" + System.Environment.NewLine;
 
                 html += "</TABLE></DIV>" + System.Environment.NewLine;
 
@@ -571,14 +572,14 @@ namespace CarboLifeAPI
 
                 html += "<TD align='left'><B>" + "%" + "</B></TD>" + System.Environment.NewLine;
 
-                html += "<TD align='left'><B>" + "CO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
-                html += "<TD align='left'><B>" + "CO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
-                html += "<TD align='left'><B>" + "CO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
-                html += "<TD align='left'><B>" + "CO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
-                html += "<TD align='left'><B>" + "CO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
-                html += "<TD align='left'><B>" + "CO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
-                html += "<TD align='left'><B>" + "CO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
-                html += "<TD align='left'><B>" + "CO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
+                html += "<TD align='left'><B>" + "kgCO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
+                html += "<TD align='left'><B>" + "kgCO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
+                html += "<TD align='left'><B>" + "kgCO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
+                html += "<TD align='left'><B>" + "kgCO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
+                html += "<TD align='left'><B>" + "kgCO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
+                html += "<TD align='left'><B>" + "kgCO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
+                html += "<TD align='left'><B>" + "kgCO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
+                html += "<TD align='left'><B>" + "kgCO<SUB>2</SUB>" + "</B></TD>" + System.Environment.NewLine;
 
                 html += "</TR>" + System.Environment.NewLine;
 
@@ -632,7 +633,7 @@ namespace CarboLifeAPI
                     html += "</TR>" + System.Environment.NewLine;
 
                 }
-                html += getTotalsRow(carboProject.getTotalsGroup());
+                html += getTotalsRow(cglist);
 
                 html += "</TABLE></DIV>";
             }
@@ -645,26 +646,47 @@ namespace CarboLifeAPI
 
         }
 
-        private static string getTotalsRow(CarboGroup totalGroup)
+        /// <summary>
+        /// The last row of the groups table: the sums of the columns that can be summed. Every
+        /// column of the table has a cell here, so a total always stands under its own heading.
+        /// </summary>
+        private static string getTotalsRow(IEnumerable<CarboGroup> groups)
         {
-            string html = "";
+            List<CarboGroup> list = groups.ToList();
 
-            html += "<TR class=\"totals\">" + System.Environment.NewLine;
-            html += "<TD width=" + 50 + "><B>" + "TOTAL" + "</B></TD>" + System.Environment.NewLine;
-            html += "<TD width=" + 50 + "><B>" + "" + "</B></TD>" + System.Environment.NewLine;
-            html += "<TD width=" + 50 + "><B>" + "" + "</B></TD>" + System.Environment.NewLine;
-            html += "<TD width=" + 50 + "><B>" + "" + "</B></TD>" + System.Environment.NewLine;
-            html += "<TD width=" + 50 + "><B>" + "" + "</B></TD>" + System.Environment.NewLine;
-            html += "<TD width=" + 50 + "><B>" + "" + "</B></TD>" + System.Environment.NewLine;
+            List<string> cells = new List<string>
+            {
+                "TOTAL", "", "",                                //Category, Material, Description
+                "", "", "", "",                                 //Correction, Waste, Added, B4
+                sumCell(list, g => g.TotalVolume),
+                "",                                             //Density
+                sumCell(list, g => g.Mass),
+                "", "",                                         //ECI per kg and per m3
+                sumCell(list, g => g.EC),
+                list.Count > 0 ? "100" : "",
+                sumCell(list, g => g.Material.ECI_A1A3 * g.Mass),
+                sumCell(list, g => g.Material.ECI_A4 * g.Mass),
+                sumCell(list, g => g.Material.ECI_A5 * g.Mass),
+                sumCell(list, g => g.Material.ECI_B1B5 * g.Mass),
+                sumCell(list, g => g.Material.ECI_C1C4 * g.Mass),
+                sumCell(list, g => g.Material.ECI_D * g.Mass),
+                sumCell(list, g => g.Material.ECI_Mix * g.Mass),
+                sumCell(list, g => g.Material.ECI_Seq * g.Mass)
+            };
 
-            html += "<TD width=" + 50 + "><B>" + "" + "</B></TD>" + System.Environment.NewLine;
-            html += "<TD width=" + 50 + "><B>" + "" + "</B></TD>" + System.Environment.NewLine;
-            html += "<TD width=" + 50 + "><B>" + "" + "</B></TD>" + System.Environment.NewLine;
-            html += "<TD width=" + 50 + "><B>" + "" + "</B></TD>" + System.Environment.NewLine;
+            string html = "<TR class=\"totals\">" + System.Environment.NewLine;
+
+            foreach (string cell in cells)
+                html += "<TD align='left'><B>" + cell + "</B></TD>" + System.Environment.NewLine;
 
             html += "</TR>" + System.Environment.NewLine;
 
             return html;
+        }
+
+        private static string sumCell(IEnumerable<CarboGroup> groups, Func<CarboGroup, double> value)
+        {
+            return Math.Round(groups.Sum(value), 2).ToString();
         }
 
         private static string getTitleRow(string material)
@@ -672,7 +694,7 @@ namespace CarboLifeAPI
             string html = "";
 
             html += "<TR class=\"group\">" + System.Environment.NewLine;
-            html += "<TD colspan=\"24\"><B>" + material + "</B></TD>" + System.Environment.NewLine;
+            html += "<TD colspan=\"24\"><B>" + esc(material) + "</B></TD>" + System.Environment.NewLine;
             html += "</TR>" + System.Environment.NewLine;
             return html;
 
@@ -694,7 +716,7 @@ namespace CarboLifeAPI
                 string exportDate = DateTime.Today.ToShortDateString();
 
                 html += "<HTML><HEAD><META charset=\"utf-8\">";
-                html += "<TITLE>Carbo Life Calc : Embodied Carbon Calculation for: " + carboProject.Name + " </TITLE>" + System.Environment.NewLine;
+                html += "<TITLE>Carbo Life Calc : Embodied Carbon Calculation for: " + esc(carboProject.Name) + " </TITLE>" + System.Environment.NewLine;
 
                 html += getCSS();
 
@@ -703,13 +725,13 @@ namespace CarboLifeAPI
                 //Document header: eyebrow, title and one-line meta strip
                 html += "<DIV class=\"doc-header\">" + System.Environment.NewLine;
                 html += "<DIV class=\"eyebrow\">Embodied Carbon Calculation</DIV>" + System.Environment.NewLine;
-                html += "<H1 class=\"doc-title\"><B>" + carboProject.Name + "</B></H1>" + System.Environment.NewLine;
+                html += "<H1 class=\"doc-title\"><B>" + esc(carboProject.Name) + "</B></H1>" + System.Environment.NewLine;
 
                 html += "<DIV class=\"doc-meta\">";
                 if (!string.IsNullOrWhiteSpace(carboProject.Number))
                     html += "<span>" + carboProject.Number + "</span>";
                 if (!string.IsNullOrWhiteSpace(carboProject.Category))
-                    html += "<span>" + carboProject.Category + "</span>";
+                    html += "<span>" + esc(carboProject.Category) + "</span>";
                 html += "<span>GIA " + Fmt(carboProject.Area, 2) + " m<SUP>2</SUP></span>";
                 html += "<span>" + exportDate + "</span>";
                 html += "</DIV>" + System.Environment.NewLine;
@@ -732,15 +754,15 @@ namespace CarboLifeAPI
 
                 html += "<DIV class=\"info-grid\">" + System.Environment.NewLine;
 
-                html += getInfoItem("Name", carboProject.Name);
-                html += getInfoItem("Project Number", carboProject.Number);
-                html += getInfoItem("Description", carboProject.Description);
-                html += getInfoItem("Category", carboProject.Category);
+                html += getInfoItem("Name", esc(carboProject.Name));
+                html += getInfoItem("Project Number", esc(carboProject.Number));
+                html += getInfoItem("Description", esc(carboProject.Description));
+                html += getInfoItem("Category", esc(carboProject.Category));
                 html += getInfoItem("Area (GIA)", Fmt(carboProject.Area, 2) + " m<SUP>2</SUP>");
                 html += getInfoItem("Design Life", carboProject.designLife.ToString());
 
                 if (carboProject.CarboDatabase.templateName != "")
-                    html += getInfoItem("Template", carboProject.CarboDatabase.templateName);
+                    html += getInfoItem("Template", esc(carboProject.CarboDatabase.templateName));
 
                 html += getInfoItem("Total Footprint", Fmt(carboProject.getTotalEC(), 2) + " tCO<SUB>2</SUB>e");
                 html += getInfoItem("Export Date", exportDate);

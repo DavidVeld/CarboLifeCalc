@@ -573,12 +573,12 @@ namespace CarboLifeAPI.Data
 
             if (this.isExisting == true && this.isDemolished == true)
             {
-                description += "Existing & Demolished ";
+                description += " Existing & Demolished ";
             }
 
             if (this.isExisting == true && this.isDemolished == false)
             {
-                description = "Existing ";
+                description += " Existing ";
             }
 
             if (importSettings.IncludeAdditionalParameter == true && additionalData != "")
@@ -852,6 +852,8 @@ namespace CarboLifeAPI.Data
             result.inUseProperties = this.inUseProperties.Copy();
 
             result.isDemolished = this.isDemolished;
+            result.isExisting = this.isExisting;
+            result.additionalData = this.additionalData;
             result.isSubstructure = this.isSubstructure;
 
             result.PerCent = this.PerCent;
@@ -908,6 +910,8 @@ namespace CarboLifeAPI.Data
                 inUseProperties = this.inUseProperties?.Copy(),
 
                 isDemolished = this.isDemolished,
+                isExisting = this.isExisting,
+                additionalData = this.additionalData,
                 isSubstructure = this.isSubstructure,
 
                 PerCent = this.PerCent,

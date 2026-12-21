@@ -86,6 +86,7 @@ namespace CarboLifeRevit
             }
             catch
                 {
+                    unreadElements.Add(el.Id.LongValue());
                     return null;
                 }
 
@@ -187,7 +188,8 @@ namespace CarboLifeRevit
                 }
                 else if (searchString == "Type Parameter")
                 {
-                    carbonpar = type.LookupParameter(paramName);
+                    if (type != null)
+                        carbonpar = type.LookupParameter(paramName);
 
                     if (carbonpar != null)
                     {
@@ -366,7 +368,11 @@ namespace CarboLifeRevit
                 opt.DetailLevel = ViewDetailLevel.Fine;
 
                 List<Solid> lisofGeos = new List<Solid>();
-                
+
+                //Nothing to measure is not an error.
+                if (el.get_Geometry(opt) == null)
+                    return null;
+
                 //First Try High Level:
                 lisofGeos = el.get_Geometry(opt).OfType<Solid>().Where(s => s.Volume > 0).ToList();
 
@@ -436,7 +442,7 @@ namespace CarboLifeRevit
             }
             catch (Exception ex)
             {
-
+                unreadElements.Add(el.Id.LongValue());
             }
 
              return null;
@@ -581,7 +587,8 @@ namespace CarboLifeRevit
                     setIsDemolished = false;
                 }
 
-                if (elCreatedPhase.Name == settings.ExistingPhaseName)
+                //Not every element has a created phase. One without is taken as new.
+                if (elCreatedPhase != null && elCreatedPhase.Name == settings.ExistingPhaseName)
                 {
                     setIsExisting = true;
                 }
@@ -611,7 +618,6 @@ namespace CarboLifeRevit
                 //Name (Type)
                 ElementId elId = el.GetTypeId();
                 ElementType type = doc.GetElement(elId) as ElementType;
-                setName = type.Name;
                 if (type != null)
                     setName = type.Name;
                 else
@@ -741,9 +747,17 @@ namespace CarboLifeRevit
             }
             catch (Exception ex)
             {
+                //Null also means "left out by the phase settings", so this one is recorded.
+                unreadElements.Add(el.Id.LongValue());
                 return null;
             }
         }
+
+        /// <summary>
+        /// The elements that could not be read since this was last cleared, so an import can say
+        /// which ones are missing from the result.
+        /// </summary>
+        internal static readonly HashSet<long> unreadElements = new HashSet<long>();
 
         /// <summary>
         /// The per-element reinforcement density override, in kg/m³. 0 when the element does

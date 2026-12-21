@@ -303,6 +303,8 @@ namespace CarboLifeRevit
                 }
             }
 
+            CarboRevitUtils.unreadElements.Clear();
+
             //USe the above collection to create a new project or update an existing
             foreach (Element el in elementCollection)
             {
@@ -340,7 +342,7 @@ namespace CarboLifeRevit
                         }
                     }
 
-                    if (carboElementList != null || carboElementList.Count > 0)
+                    if (carboElementList != null)
                     {
                         foreach (CarboElement carboElement in carboElementList)
                         {
@@ -353,23 +355,24 @@ namespace CarboLifeRevit
                 }
                 catch (Exception ex)
                 {
+                    CarboRevitUtils.unreadElements.Add(el.Id.LongValue());
                 }
 
             }
 
-            /*
-            if (IdsNotFound.Count > 0)
+            if (CarboRevitUtils.unreadElements.Count > 0)
             {
-                string message = "One or more elements weren't processed, most likely because they didn't contain any volume the element ids of these elements are: ";
+                const int maxIds = 20;
 
-                foreach (string id in IdsNotFound)
-                {
-                    message += "\n" + id;
-                }
+                string message = CarboRevitUtils.unreadElements.Count + " element(s) could not be read and are not in the calculation." +
+                    Environment.NewLine + Environment.NewLine +
+                    "Element ids: " + string.Join(", ", CarboRevitUtils.unreadElements.Take(maxIds));
+
+                if (CarboRevitUtils.unreadElements.Count > maxIds)
+                    message += ", ...";
 
                 MessageBox.Show(message, "Warning", MessageBoxButton.OK);
             }
-            */
 
             // If Project contained area, make sure it is updated.
             //The floor slabs' total less 10% as a rough GIA: slab area runs out to the slab edge,

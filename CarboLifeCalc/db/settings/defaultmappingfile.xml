@@ -10,19 +10,19 @@
     <CarboMapElement>
       <revitName>Concrete, Cast-in-Place gray</revitName>
       <category>Walls</category>
-      <carboNAME>Concrete - Insitu</carboNAME>
+      <carboNAME>Concrete - Cast Insitu</carboNAME>
       <templateName>UserMaterials</templateName>
     </CarboMapElement>
     <CarboMapElement>
       <revitName>Concrete, Cast-in-Place gray</revitName>
       <category>Structural Columns</category>
-      <carboNAME>Concrete - Insitu</carboNAME>
+      <carboNAME>Concrete - Cast Insitu</carboNAME>
       <templateName>UserMaterials</templateName>
     </CarboMapElement>
     <CarboMapElement>
       <revitName>Concrete, Cast-in-Place gray</revitName>
       <category>Structural Framing</category>
-      <carboNAME>Concrete - Insitu</carboNAME>
+      <carboNAME>Concrete - Cast Insitu</carboNAME>
       <templateName>UserMaterials</templateName>
     </CarboMapElement>
     <CarboMapElement>
@@ -40,13 +40,13 @@
     <CarboMapElement>
       <revitName>Concrete, Cast-in-Place gray</revitName>
       <category>Floors</category>
-      <carboNAME>Concrete - Insitu</carboNAME>
+      <carboNAME>Concrete - Cast Insitu</carboNAME>
       <templateName>UserMaterials</templateName>
     </CarboMapElement>
     <CarboMapElement>
       <revitName>Concrete, Cast-in-Place gray</revitName>
       <category>Structural Foundations</category>
-      <carboNAME>Concrete - Insitu</carboNAME>
+      <carboNAME>Concrete - Cast Insitu</carboNAME>
       <templateName>UserMaterials</templateName>
     </CarboMapElement>
     <CarboMapElement>
@@ -118,7 +118,7 @@
     <CarboMapElement>
       <revitName>Metal Deck</revitName>
       <category>Floors</category>
-      <carboNAME>Stainless Steel Structural sections and plate Lower Bound</carboNAME>
+      <carboNAME>Galvanised profiled sheet UK</carboNAME>
       <templateName>IstructE 3.0</templateName>
     </CarboMapElement>
     <CarboMapElement>
