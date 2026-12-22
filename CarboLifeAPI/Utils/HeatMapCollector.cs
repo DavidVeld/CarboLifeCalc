@@ -193,8 +193,9 @@ namespace CarboLifeAPI
             CarboGraphResult thisResult = new CarboGraphResult();
             thisResult.excludedIds = getExcludedIds(carboProject);
 
+            //An element carries its carbon in kg, unlike a group, which carries tonnes.
             thisResult.ValueName = "EC";
-            thisResult.Unit = "tCO₂e";
+            thisResult.Unit = "kgCO₂e";
 
             try
             {

@@ -1628,6 +1628,24 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
             return result;
         }
 
+        /// <summary>
+        /// ReadCsvDouble for a value typed by hand, where a typed 0 and text that is not a number
+        /// have to be told apart: ReadCsvDouble answers 0 to both.
+        /// </summary>
+        /// <returns>False when the text is empty or not a number</returns>
+        public static bool TryReadCsvDouble(string value, out double result)
+        {
+            result = 0;
+
+            if (string.IsNullOrWhiteSpace(value))
+                return false;
+
+            if (double.TryParse(value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out result))
+                return true;
+
+            return Utils.TryConvertToDouble(value, out result);
+        }
+
         [Obsolete("Replaced by CreateMaterialDatabaseCSVFile")]
         private static void CreateMaterialsCVSFile(CarboProject carboLifeProject, string exportPath)
         {

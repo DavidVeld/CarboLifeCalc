@@ -461,8 +461,8 @@ namespace CarboLifeUI.UI
                             }
                             else
                             {
-                                double volumeEdit = DataExportUtils.ReadCsvDouble(t.Text);
-                                if (volumeEdit != 0)
+                                double volumeEdit;
+                                if (DataExportUtils.TryReadCsvDouble(t.Text, out volumeEdit) == true)
                                 {
                                     carboGroup.Volume = volumeEdit;
 
@@ -476,8 +476,8 @@ namespace CarboLifeUI.UI
                         //Corrections:
                         if (dgc.Header.ToString().StartsWith("Waste"))
                         {
-                            double wastevalue = DataExportUtils.ReadCsvDouble(t.Text);
-                            if (wastevalue != 0)
+                            double wastevalue;
+                            if (DataExportUtils.TryReadCsvDouble(t.Text, out wastevalue) == true)
                             {
                                 carboGroup.Waste = wastevalue;
 
@@ -489,8 +489,8 @@ namespace CarboLifeUI.UI
                         //Additional:
                         if (dgc.Header.ToString().StartsWith("Additional"))
                         {
-                            double additional = DataExportUtils.ReadCsvDouble(t.Text);
-                            if (additional != 0)
+                            double additional;
+                            if (DataExportUtils.TryReadCsvDouble(t.Text, out additional) == true)
                             {
                                 carboGroup.Additional = additional;
 

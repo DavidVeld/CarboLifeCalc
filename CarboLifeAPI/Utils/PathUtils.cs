@@ -54,6 +54,78 @@ namespace CarboLifeAPI
         */
 
         /// <summary>
+        /// Writes a file without ever leaving a half written one in its place. The content is made
+        /// in memory, written beside the target, and only then swapped in, so an error or a full
+        /// disk part way through leaves the previous file as it was.
+        /// </summary>
+        /// <param name="path">The file to write</param>
+        /// <param name="write">Writes the content to the stream it is given</param>
+        public static void SaveSafely(string path, Action<Stream> write)
+        {
+            byte[] content;
+
+            using (MemoryStream buffer = new MemoryStream())
+            {
+                write(buffer);
+                content = buffer.ToArray();
+            }
+
+            if (File.Exists(path) == false)
+            {
+                File.WriteAllBytes(path, content);
+                return;
+            }
+
+            string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+
+            try
+            {
+                using (FileStream fs = new FileStream(temporary, FileMode.CreateNew))
+                {
+                    fs.Write(content, 0, content.Length);
+                    fs.Flush(true);
+                }
+            }
+            catch (UnauthorizedAccessException)
+            {
+                //A folder this user may not add files to, holding a file they may write.
+                File.WriteAllBytes(path, content);
+                return;
+            }
+            catch
+            {
+                File.Delete(temporary);
+                throw;
+            }
+
+            try
+            {
+                File.Replace(temporary, path, null, true);
+            }
+            catch (Exception ex) when (ex is IOException || ex is PlatformNotSupportedException)
+            {
+                //In use by something else, so the original is untouched and the save has failed.
+                //IsFileLocked also says yes to a file that is not there, and then the temporary
+                //file is the only one left.
+                if (File.Exists(path) == true && DataExportUtils.IsFileLocked(path) == true)
+                {
+                    File.Delete(temporary);
+                    throw;
+                }
+
+                //Some network drives cannot swap files. The temporary file is only removed once the
+                //copy is complete, so there is always one whole file.
+                File.Copy(temporary, path, true);
+                File.Delete(temporary);
+            }
+            catch
+            {
+                File.Delete(temporary);
+                throw;
+            }
+        }
+
+        /// <summary>
         /// True when a configured path cannot even be looked at right now, as opposed to simply
         /// not being there.
         ///

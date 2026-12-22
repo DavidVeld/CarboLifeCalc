@@ -411,11 +411,7 @@ namespace CarboLifeAPI.Data
                 //string serializedXml = encodingSerialize.GetString(memoryStreamSerialize.ToArray());
 
 
-                using (FileStream fs = new FileStream(myPath, FileMode.Create))
-                {
-                    ser.Serialize(fs, this);
-
-                }
+                PathUtils.SaveSafely(myPath, stream => ser.Serialize(stream, this));
 
                 //xmlTextWriterSerialize.Close();
                 //memoryStreamSerialize.Close();
@@ -499,7 +495,7 @@ namespace CarboLifeAPI.Data
                 {
                     fileNameNoExtension = Path.GetFileNameWithoutExtension(myPath);
 
-                    using (FileStream fs = new FileStream(myPath, FileMode.Open))
+                    using (FileStream fs = new FileStream(myPath, FileMode.Open, FileAccess.Read, FileShare.Read))
                     {
                         bufferproject = ser.Deserialize(fs) as CarboDatabase;
                     }
@@ -749,12 +745,16 @@ namespace CarboLifeAPI.Data
 
             foreach(CarboMaterial cm in this.CarboMaterialList)
             {
-                CarboMaterial newcarboMaterial = new CarboMaterial();
-                //newcarboMaterial.Copy(cm);
-                newcarboMaterial = (CarboMaterial)cm.Clone();
+                //DeepClone, not Clone: Clone shares the A4, C1-C4 and other sub properties, so an
+                //edit to the copy reached this database too, Cancel or not.
+                CarboMaterial newcarboMaterial = cm.DeepClone();
                 if(newcarboMaterial != null)
                     copy.AddMaterial(newcarboMaterial);
             }
+
+            //The editor hands its copy back as the project database. Without the name, mappings
+            //saved afterwards were stored for no template and never applied again.
+            copy.templateName = this.templateName;
 
             return copy;
 

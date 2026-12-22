@@ -171,43 +171,8 @@ namespace CarboLifeAPI
                 if (grp.AllElements == null || grp.AllElements.Count == 0)
                     continue;
 
-                CarboMaterial material = grp.Material;
-
-                //B4 multiplies the carbon, not the mass, exactly as in CarboGroup.getTotalXX.
-                double b4 = 1;
-                if (grp.inUseProperties != null)
-                    b4 = grp.inUseProperties.B4;
-
                 foreach (CarboElement ce in grp.AllElements)
-                {
-                    JsCarboElement JsCe = ConvertoToJsCarboElement(ce, carboProject);
-
-                    //A group with no material has nothing to price the element with, but the
-                    //element still belongs in the export, at zero, rather than vanishing from
-                    //it silently the way an unmatched element used to.
-                    if (material != null)
-                    {
-                        JsCe.Density = material.Density;
-                        JsCe.Grade = material.Grade;
-
-                        double mass = ce.Mass;
-                        if (mass == 0)
-                            mass = ce.Volume_Total * JsCe.Density;
-
-                        JsCe.EC_A1A3_Total = mass * material.ECI_A1A3 * b4;
-                        JsCe.EC_A4_Total = mass * material.ECI_A4 * b4;
-                        JsCe.EC_A5_Total = mass * material.ECI_A5 * b4;
-                        JsCe.EC_B1B7_Total = mass * (material.ECI_B1B5 + (grp.inUseProperties == null ? 0 : grp.inUseProperties.totalECI)) * b4;
-                        JsCe.EC_C1C4_Total = mass * material.ECI_C1C4 * b4;
-                        JsCe.EC_D_Total = mass * material.ECI_D * b4;
-                        JsCe.EC_Sequestration_Total = mass * material.ECI_Seq * b4;
-                        //getTotalMix folds the group's manual addition in with the material's
-                        //Mix, so the per element figures add back up to the group figure.
-                        JsCe.EC_Mix_Total = mass * (material.ECI_Mix + grp.Additional) * b4;
-                    }
-
-                    elementBuffer.Add(JsCe);
-                }
+                    elementBuffer.Add(convertGroupElement(ce, grp, carboProject));
             }
 
             //Keep the Id ordering getElementsFromGroups used to give: the CSV export writes one
@@ -241,6 +206,48 @@ namespace CarboLifeAPI
 
 
             return jsProject;
+        }
+
+        /// <summary>
+        /// One element as it is counted in one group: its own volume, priced with that group's
+        /// material, B4 and manual Additional. The same element Id can sit in several groups, a
+        /// layered wall or a concrete element with its reinforcement, and is a different row in each.
+        /// </summary>
+        private static JsCarboElement convertGroupElement(CarboElement ce, CarboGroup grp, CarboProject carboProject)
+        {
+            JsCarboElement JsCe = ConvertoToJsCarboElement(ce, carboProject);
+            CarboMaterial material = grp.Material;
+
+            //A group with no material has nothing to price the element with, but the
+            //element still belongs in the export, at zero, rather than vanishing from
+            //it silently the way an unmatched element used to.
+            if (material == null)
+                return JsCe;
+
+            //B4 multiplies the carbon, not the mass, exactly as in CarboGroup.getTotalXX.
+            double b4 = 1;
+            if (grp.inUseProperties != null)
+                b4 = grp.inUseProperties.B4;
+
+            JsCe.Density = material.Density;
+            JsCe.Grade = material.Grade;
+
+            double mass = ce.Mass;
+            if (mass == 0)
+                mass = ce.Volume_Total * JsCe.Density;
+
+            JsCe.EC_A1A3_Total = mass * material.ECI_A1A3 * b4;
+            JsCe.EC_A4_Total = mass * material.ECI_A4 * b4;
+            JsCe.EC_A5_Total = mass * material.ECI_A5 * b4;
+            JsCe.EC_B1B7_Total = mass * (material.ECI_B1B5 + (grp.inUseProperties == null ? 0 : grp.inUseProperties.totalECI)) * b4;
+            JsCe.EC_C1C4_Total = mass * material.ECI_C1C4 * b4;
+            JsCe.EC_D_Total = mass * material.ECI_D * b4;
+            JsCe.EC_Sequestration_Total = mass * material.ECI_Seq * b4;
+            //getTotalMix folds the group's manual addition in with the material's
+            //Mix, so the per element figures add back up to the group figure.
+            JsCe.EC_Mix_Total = mass * (material.ECI_Mix + grp.Additional) * b4;
+
+            return JsCe;
         }
 
         private static JsCarboMaterial converToJsMaterial(CarboMaterial cm)
@@ -352,15 +359,6 @@ namespace CarboLifeAPI
 
             lcaxProject.ProjectInfo = buildProjectInfo(carboProject);
 
-            //Elements first, so a group Id that happens to collide with an element Id cannot
-            //displace a real element.
-            Dictionary<long, JsCarboElement> elementsById = new Dictionary<long, JsCarboElement>();
-            foreach (JsCarboElement je in jsProject.elementList)
-            {
-                if (elementsById.ContainsKey(je.Id) == false)
-                    elementsById.Add(je.Id, je);
-            }
-
             //Running project totals, summed from the same per element figures that go into the
             //products, so the three levels of the file agree with each other.
             double a1a3 = 0, a4 = 0, a5 = 0, b1b7 = 0, c1c4 = 0, d = 0, seq = 0, mix = 0;
@@ -370,7 +368,7 @@ namespace CarboLifeAPI
                 if (grp == null)
                     continue;
 
-                Assembly assembly = buildAssembly(grp, carboProject, elementsById);
+                Assembly assembly = buildAssembly(grp, carboProject);
 
                 //One assembly per group, keyed on the group Id. Keying on the element GUID, as
                 //this used to, gave every element-less group the same empty key and merged
@@ -631,8 +629,7 @@ namespace CarboLifeAPI
         /// the products. A group with no elements still gets an assembly, carrying a single
         /// product that stands for the group itself.
         /// </summary>
-        private static Assembly buildAssembly(CarboGroup grp, CarboProject carboProject,
-            Dictionary<long, JsCarboElement> elementsById)
+        private static Assembly buildAssembly(CarboGroup grp, CarboProject carboProject)
         {
             Assembly assembly = new Assembly();
 
@@ -682,11 +679,9 @@ namespace CarboLifeAPI
                     if (ce == null)
                         continue;
 
-                    JsCarboElement jsCe;
-                    if (elementsById.TryGetValue(ce.Id, out jsCe) == false)
-                        continue;
-
-                    addProduct(assembly, buildProduct(jsCe, grp, carboProject));
+                    //Built from this group's own element. Looking it up by Id in the flat list
+                    //gave every group sharing the element the figures of the first one.
+                    addProduct(assembly, buildProduct(convertGroupElement(ce, grp, carboProject), grp, carboProject));
                 }
             }
             else
@@ -1622,11 +1617,12 @@ namespace CarboLifeAPI
             JsCe.Mass = grp.Mass;
 
             JsCe.ECI = grp.ECI;
-            JsCe.EC = grp.EC;
+            //The element rows beside this one are in kg, a group carries tonnes.
+            JsCe.EC = grp.EC * 1000;
             //The first of these two used to be a second write to EC_Cumulative, so the
             //cumulative ECI of an element-less group always exported as zero.
             JsCe.ECI_Cumulative = grp.ECI;
-            JsCe.EC_Cumulative = grp.EC;
+            JsCe.EC_Cumulative = grp.EC * 1000;
 
             JsCe.isDemolished = grp.isDemolished;
             JsCe.isExisting = grp.isExisting;

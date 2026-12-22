@@ -89,7 +89,7 @@ namespace CarboLifeAPI.Data
                     XmlSerializer ser = new XmlSerializer(typeof(CarboSettings));
                     CarboSettings buffer;
 
-                    using (FileStream fs = new FileStream(mySettingsPath, FileMode.Open))
+                    using (FileStream fs = new FileStream(mySettingsPath, FileMode.Open, FileAccess.Read, FileShare.Read))
                     {
                         buffer = ser.Deserialize(fs) as CarboSettings;
                     }

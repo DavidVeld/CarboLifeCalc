@@ -87,10 +87,11 @@ namespace CarboLifeAPI
                 a1a5Factor = 1;
             }
 
-            if(i > 1)
+            if(i > 0 && designLife > 0)
             {
                 // This wil interpolate the between Construction, 
-                energyFactor = i / designLife;
+                //In doubles: dividing the two ints gave 0 until the last year of the design life.
+                energyFactor = Math.Min((double)i / designLife, 1);
             }
 
 
@@ -117,7 +118,7 @@ namespace CarboLifeAPI
                 totalECAcumulated += (group.getTotalA4 * a1a5Factor);
 
                 //Get Toal A5
-                totalECAcumulated += ((group.getTotalA5 + project.A5Global) * a1a5Factor);
+                totalECAcumulated += (group.getTotalA5 * a1a5Factor);
 
 
                 //ignore if not selected:
@@ -142,9 +143,21 @@ namespace CarboLifeAPI
 
 
                 //Get Demo
-                totalECAcumulated += ((group.getTotalC1C4 + project.C1Global) * demolitionFactor);
+                totalECAcumulated += (group.getTotalC1C4 * demolitionFactor);
 
             }
+
+            //The whole building figures, once and not once per group. A0 is in kg like everything
+            //summed here, A5 and C1 are in tonnes. Each is counted when its switch is on, the same
+            //as in the project total.
+            if (project.calculateA0 == true)
+                totalECAcumulated += (project.A0GlobalUncert * a1a5Factor);
+
+            if (project.calculateA5 == true)
+                totalECAcumulated += (project.A5Global * 1000 * a1a5Factor);
+
+            if (project.calculateC == true)
+                totalECAcumulated += (project.C1Global * 1000 * demolitionFactor);
 
             //Get the Energy for year "i"
             if (calcEnergy == true)
