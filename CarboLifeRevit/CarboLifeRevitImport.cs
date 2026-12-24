@@ -101,13 +101,6 @@ namespace CarboLifeRevit
                         //Create groups from all the individual elements
                         myProject.CreateGroups();
 
-                        if (myProject.RevitImportSettings.mapReinforcement == true)
-                            myProject.CreateReinforcementGroup();
-
-                        //Builds the steel and timber connection allowances that are switched on.
-                        myProject.CreateConnectionGroups();
-                        myProject.CalculateProject();
-
                         //MapElements if required
                         if (myProject.RevitImportSettings.UseImportedMap == true)
                         {
@@ -123,9 +116,18 @@ namespace CarboLifeRevit
                                     defaultMappingFile.RowsForTemplate(myProject.CarboDatabase.templateName);
 
                                 myProject.mapAllMaterials();
-                                myProject.CalculateProject();
                             }
                         }
+
+                        //After the mapping, because the material decides which groups get an
+                        //allowance. Before it, a group that was only mapped to concrete or steel
+                        //afterwards was left without.
+                        if (myProject.RevitImportSettings.mapReinforcement == true)
+                            myProject.CreateReinforcementGroup();
+
+                        //Builds the steel and timber connection allowances that are switched on.
+                        myProject.CreateConnectionGroups();
+                        myProject.CalculateProject();
 
                         projectToOpen = myProject;
 
