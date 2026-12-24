@@ -1575,7 +1575,7 @@ namespace CarboLifeAPI
             JsCe.isDemolished = ce.isDemolished;
             JsCe.isExisting = ce.isExisting;
             JsCe.isSubstructure = ce.isSubstructure;
-            JsCe.includeInCalc = ce.includeInCalc;
+            JsCe.includeInCalc = ce.includeInCalc && ce.parentLeftOut == false;
 
             return JsCe;
 
