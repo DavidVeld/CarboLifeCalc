@@ -68,6 +68,15 @@ namespace CarboLifeAPI.Data
         [NonSerialized]
         ///This field is used when revit updates a model, improvements for multibuildps are required
         public bool isUpdated;
+
+        /// <summary>
+        /// True on the reinforcement or connection copy of an element that is itself left out of
+        /// the calculation. Worked out by CarboProject before every calculation and never saved.
+        /// Apart from includeInCalc on purpose: an allowance can also be unticked on its own, and
+        /// that choice must survive its element being left out and put back.
+        /// </summary>
+        internal bool parentLeftOut { get; set; }
+
         public CarboElement()
         {
             Id = -999;
@@ -149,7 +158,8 @@ namespace CarboLifeAPI.Data
 
         /// <summary>
         /// True when this element's carbon is part of the project total: it is ticked into the
-        /// calculation, and it is not substructure while substructure is switched off.
+        /// calculation, it is not substructure while substructure is switched off, and it is not
+        /// the allowance of an element that is left out.
         ///
         /// The one definition of "counted". CarboGroup.CalculateTotals decides the group volume
         /// with it and the heat map decides what to colour with it; when the two were written
@@ -157,7 +167,7 @@ namespace CarboLifeAPI.Data
         /// </summary>
         public bool countsInCalculation(bool calculateSubStructure)
         {
-            if (includeInCalc == false)
+            if (includeInCalc == false || parentLeftOut == true)
                 return false;
 
             if (isSubstructure == true && calculateSubStructure == false)
@@ -224,6 +234,7 @@ namespace CarboLifeAPI.Data
             clone.isExisting = this.isExisting;
             clone.isSubstructure = this.isSubstructure;
             clone.includeInCalc = this.includeInCalc;
+            clone.parentLeftOut = this.parentLeftOut;
 
             return clone;
         }
@@ -272,6 +283,7 @@ namespace CarboLifeAPI.Data
             clone.Volume_Cumulative = this.Volume_Cumulative;
 
             clone.includeInCalc = this.includeInCalc;
+            clone.parentLeftOut = this.parentLeftOut;
 
             return clone;
         }
