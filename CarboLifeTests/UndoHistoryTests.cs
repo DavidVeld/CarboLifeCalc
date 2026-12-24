@@ -62,6 +62,21 @@ namespace CarboLifeTests
         }
 
         [Fact]
+        public void Looking_at_the_results_is_not_an_edit()
+        {
+            CarboProject project = LoadSample();
+            byte[] before = project.ToSnapshot();
+
+            project.getTotalEC();
+            project.getTotalSocialCost();
+            project.getUpfrontTotals(true);
+            project.getEmbodiedTotals(true);
+            project.GetRows(CarboHeading.Level, CarboHeading.Material);
+
+            Assert.True(before.SequenceEqual(project.ToSnapshot()));
+        }
+
+        [Fact]
         public void Undo_and_redo_move_between_edits()
         {
             CarboProject project = LoadSample();

@@ -26,16 +26,10 @@ namespace CarboLifeUI.UI
                 if (cvg == null || field == null)
                     return null;
 
-                for (int i = 0; i < cvg.ItemCount; i++)
+                foreach (CarboGroup gr in RowsOf(cvg))
                 {
-                    // DataRowView dr = cvg.Items[i] as DataRowView;
-                    CarboGroup gr = cvg.Items[i] as CarboGroup;
-
-                    if (gr != null)
-                    {
-                        totalEC += gr.EC;
-                        totalPC += gr.PerCent;
-                    }
+                    totalEC += gr.EC;
+                    totalPC += gr.PerCent;
                 }
                 //Total: {0} tCO₂e
 
@@ -54,6 +48,13 @@ namespace CarboLifeUI.UI
             
         }
         
+        /// <summary>The rows under a heading, the ones under its inner headings included.</summary>
+        private static IEnumerable<CarboGroup> RowsOf(CollectionViewGroup heading)
+        {
+            return heading.Items.OfType<CarboGroup>()
+                .Concat(heading.Items.OfType<CollectionViewGroup>().SelectMany(RowsOf));
+        }
+
         [Obsolete]
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         {

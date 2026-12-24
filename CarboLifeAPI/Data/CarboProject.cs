@@ -868,11 +868,9 @@ namespace CarboLifeAPI.Data
                 totalB6B7 = getEnergyGlobal();
 
 
-            double totalTotal = totalMaterials + totalA0 + totalA5 + totalC1 + totalB6B7;
-
-            this.ECTotal = totalTotal;
-
-            return totalTotal;
+            //Not stored in ECTotal, which is the calculation's. The totals added up here are rounded,
+            //and storing them made looking at the overview an edit that could be undone.
+            return totalMaterials + totalA0 + totalA5 + totalC1 + totalB6B7;
         }
         /// <summary>
         /// Returns the total social carbon costs

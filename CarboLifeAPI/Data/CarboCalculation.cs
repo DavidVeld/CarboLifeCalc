@@ -199,7 +199,7 @@ namespace CarboLifeAPI.Data
         /// "*(172/0)", and 108 of the 605 Okobaudat rows have none. Infinity then flowed into every
         /// total without saying why. Falling back keeps it wrong in a bounded, visible way instead.
         /// </summary>
-        private static double Evaluate(double volume, string correction)
+        internal static double Evaluate(double volume, string correction)
         {
             if (Utils.isValidExpression(correction) == false)
                 return volume;
