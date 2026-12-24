@@ -318,7 +318,6 @@ namespace CarboCircle.data
                             result.AddElement(ce);
                     }
 
-                    result.Audit();
                     result.CreateGroups();
                     result.CalculateProject();
                 }

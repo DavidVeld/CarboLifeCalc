@@ -1049,8 +1049,7 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
                     carboLifeProject.CalculateProject();
 
                     //Get all the Groups In the Project:
-                    ObservableCollection<CarboGroup> cglist = carboLifeProject.getGroupList;
-                    cglist = new ObservableCollection<CarboGroup>(cglist.OrderBy(i => i.MaterialName));
+                    List<CarboGroup> cglist = carboLifeProject.getGroupList.OrderBy(i => i.MaterialName).ToList();
 
                     string material = "";
 
@@ -1258,7 +1257,7 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
                 ).ToLine());
 
             //Advanced
-            ObservableCollection<CarboGroup> groups = carboLifeProject.getGroupList;
+            IReadOnlyList<CarboGroup> groups = carboLifeProject.getGroupList;
             int rowsDone = 0;
 
             foreach (CarboGroup grp in groups)
@@ -1676,8 +1675,7 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
                 "Default Waste (%)"             //15
                 ).ToLine());
 
-            ObservableCollection<CarboGroup> cglist = carboLifeProject.getGroupList;
-            cglist = new ObservableCollection<CarboGroup>(cglist.OrderBy(i => i.MaterialName));
+            List<CarboGroup> cglist = carboLifeProject.getGroupList.OrderBy(i => i.MaterialName).ToList();
 
             string material = "";
 

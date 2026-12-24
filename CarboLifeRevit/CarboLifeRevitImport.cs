@@ -102,10 +102,11 @@ namespace CarboLifeRevit
                         myProject.CreateGroups();
 
                         if (myProject.RevitImportSettings.mapReinforcement == true)
-                            myProject = mapReinforcement(app, myProject);
+                            myProject.CreateReinforcementGroup();
 
                         //Builds the steel and timber connection allowances that are switched on.
                         myProject.CreateConnectionGroups();
+                        myProject.CalculateProject();
 
                         //MapElements if required
                         if (myProject.RevitImportSettings.UseImportedMap == true)
@@ -163,7 +164,6 @@ namespace CarboLifeRevit
                     }
                     else //upadte an existing file:
                     {
-                        projectToUpdate.Audit();
                         projectToUpdate.UpdateProject(myProject);
 
                         //UpdateProject leaves the stored GIA alone, so the parameters are applied
@@ -416,136 +416,6 @@ namespace CarboLifeRevit
 
 
             return myProject;
-        }
-
-        /// <summary>
-        /// Returns the project with the revit elements mapped accordingly.
-        /// </summary>
-        /// <param name="app"></param>
-        /// <returns></returns>
-        private static CarboProject mapReinforcement(UIApplication app, CarboProject myProject)
-        {
-            //UIDocument uidoc = app.ActiveUIDocument;
-            //Document doc = uidoc.Document;
-            myProject.CreateReinforcementGroup();
-            /*
-            //get the 
-            CarboGroupSettings settings = myProject.RevitImportSettings;
-            List<CarboNumProperty> rcMap = settings.rcQuantityMap;
-            //string categoryType = settings.RCParameterType;
-            //string categoryName = settings.RCParameterName;
-            string rcMaterialName = settings.RCMaterialName;
-            string carboMaterialCategory = settings.RCMaterialCategory;
-            CarboMaterial reinforcementMaterial = myProject.CarboDatabase.getClosestMatch(rcMaterialName);
-
-
-            List<CarboGroup> RCgroups = new List<CarboGroup>();
-             
-            //Iterate through each element, check the conditions, and reinforce if needed;
-            foreach (CarboElement cEl in myProject.getElementsFromGroups())
-            {
-                //Add to grouplist or create new:
-                //get the category material:
-                CarboMaterial carboMaterial = myProject.CarboDatabase.getClosestMatch(cEl.CarboMaterialName, cEl.Grade);
-
-                if(carboMaterial.Category == carboMaterialCategory)
-                    RCgroups = addRCQuants(cEl, reinforcementMaterial, RCgroups, myProject);
-
-            }
-            
-            foreach(CarboGroup carboGroup in RCgroups)
-            {
-                
-                //map the groups
-                carboGroup.Material = reinforcementMaterial;
-                carboGroup.MaterialName = reinforcementMaterial.Name;
-
-                bool found = false;
-
-                foreach (CarboNumProperty key in myProject.RevitImportSettings.rcQuantityMap)
-                {
-                    if(key.PropertyName == carboGroup.Category)
-                    {
-                        carboGroup.Correction = "*(" + key.Value.ToString() + "/" + reinforcementMaterial.Density.ToString() + ")";
-                        carboGroup.Description = "Reinforcement " + key.Value.ToString() +  " kg/m³";
-
-                        foreach (CarboElement cEl in carboGroup.AllElements)
-                        {
-                            cEl.Correction = carboGroup.Correction;
-                            cEl.rcDensity = key.Value;
-                        }
-
-
-
-                        found = true;
-                        break;
-                    }
-                }
-
-                if(found == false)
-                {
-                    if (carboGroup.Correction == "" && carboGroup.Volume > 0)
-                    {
-                        //default 100kg/m³
-                        carboGroup.Correction = "*" + Math.Round((100 / reinforcementMaterial.Density), 3).ToString();
-                        carboGroup.Description = "Reinforcement " + "100 kg/m³" + " (default)";
-                    }
-                    else
-                    {
-                        carboGroup.Description = "User to check";
-                    }
-                }
-
-            }
-
-
-            myProject.AddGroups(RCgroups);
-            */
-            myProject.CalculateProject();
-
-            return myProject;
-
-        }
-
-        private static List<CarboGroup> addRCQuants(CarboElement cEl, CarboMaterial ReinforcementMat, List<CarboGroup> rCgroups, CarboProject myProject)
-        {
-            //unique for the rc quants.
-            string elementCateg = cEl.Category;
-            double volume = cEl.Volume;
-            double rcDensity = cEl.rcDensity;
-
-            bool contains = false;
-
-            //Convert element to CarboElement
-            CarboElement newcEl = cEl.CopyMe();
-
-            newcEl.setMaterial(ReinforcementMat);
-            newcEl.Name = newcEl.Name + " Reinforcement";
-            newcEl.rcDensity = rcDensity;
-
-            foreach (CarboGroup cbg in rCgroups)
-            {
-                if(cbg.Category == elementCateg)
-                {
-                    cbg.Volume += volume;
-                    cbg.AllElements.Add(newcEl);
-                    contains = true;
-                }
-            }
-           if(contains == false)
-            {
-                CarboGroup newGroup = new CarboGroup();
-                newGroup.Category = elementCateg;
-                newGroup.Volume = volume;
-
-                newGroup.AllElements.Add(newcEl);
-
-                rCgroups.Add(newGroup);
-            }
-
-            return rCgroups;
-
-
         }
 
         /// <summary>

@@ -337,7 +337,6 @@ namespace CarboLifeUI.UI
                             if (project == null)
                                 continue;
 
-                            project.Audit();
                             project.CalculateProject();
 
                             result.Add(project);

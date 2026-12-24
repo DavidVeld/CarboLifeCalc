@@ -208,11 +208,6 @@ namespace CarboCroc
             foreach (CarboGroup cg in listOfGroups)
             {
                 newProject.AddGroup(cg);
-
-                foreach(CarboElement ce in cg.AllElements)
-                {
-                    newProject.AddElement(ce);
-                }
             }
 
             //Calculate the values

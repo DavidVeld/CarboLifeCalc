@@ -1,30 +1,19 @@
 ﻿using CarboLifeAPI.Data.Superseded;
-using Microsoft.Office.Interop.Excel;
-using Microsoft.Vbe.Interop;
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Diagnostics.Eventing.Reader;
-using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Runtime.ConstrainedExecution;
 using System.Text;
-using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Media3D;
 using System.Xml.Serialization;
 
 
 namespace CarboLifeAPI.Data
 {
     [Serializable]
-    public class CarboProject
+    [XmlRoot(CarboProject.FileRoot)]
+    public partial class CarboProject
     {
         public CarboGroupSettings RevitImportSettings { get; set; }
         public CarboDatabase CarboDatabase { get; set; }
@@ -130,25 +119,19 @@ namespace CarboLifeAPI.Data
         public string valueUnit { get; set; }
         public int designLife { get; set; }
 
-        public List<CarboMapElement> carboMaterialMap  { get; set; }
+        public List<CarboMapElement> carboMaterialMap { get; set; } = new List<CarboMapElement>();
         public List<CarboLevel> carboLevelList { get; set; }
 
-        private ObservableCollection<CarboElement> elementList;
+        private readonly CarboElementList elementList = new CarboElementList();
 
-        private ObservableCollection<CarboGroup> groupList;
-        public ObservableCollection<CarboElement> getAllElements
+        /// <summary>
+        /// Every element, allowance and typed volume in the project. This is the project's data:
+        /// the groups are worked out from it, see CarboProject.Groups.cs.
+        /// </summary>
+        public CarboElementList getAllElements
         {
             get { return elementList; }
         }
-
-        /// <summary>
-        /// All Groups
-        /// </summary>
-        public ObservableCollection<CarboGroup> getGroupList
-        {
-            get {return groupList;}
-        }
-
 
         //System field
         public bool justSaved;
@@ -161,45 +144,27 @@ namespace CarboLifeAPI.Data
         [field: NonSerialized]
         public event EventHandler Calculated;
 
-        public CarboGroup getTotalsGroup()
+        /// <summary>
+        /// The material totals of the project, without the global values.
+        /// </summary>
+        public CarboTotals getTotalsGroup()
         {
-            CarboGroup newGroup = new CarboGroup();
-            newGroup.Category = "Total";
-            newGroup.Material = null;
-            newGroup.Description = "Totals";
-            newGroup.Volume = 0;
-            newGroup.Density = 0;
-            newGroup.Mass = 0;
-            newGroup.ECI = 0;
-            newGroup.EC = 0;
-            newGroup.Id = getNewId();
-            //double totals = 0;
+            CarboTotals totals = new CarboTotals();
 
-
-            foreach (CarboGroup cgr in getGroupList)
+            foreach (CarboElement element in elementList)
             {
-                newGroup.EC += cgr.EC;
-                newGroup.Mass += cgr.Mass;
-                newGroup.Volume += cgr.Volume;
-                newGroup.TotalVolume += cgr.TotalVolume;
+                if (element.GroupId == 0 || element.IsCounted == false)
+                    continue;
 
-                newGroup.Density += newGroup.Mass / newGroup.TotalVolume;
-
-
-                foreach (CarboElement ca in cgr.AllElements)
-                {
-                    newGroup.AllElements.Add(ca.CopyMe());
-                }
+                totals.Volume += element.Volume;
+                totals.TotalVolume += element.Volume_Total;
+                totals.Mass += element.Mass;
+                totals.EC += element.EC / 1000;
             }
-            newGroup.EC = Math.Round(newGroup.EC, 2);
-            newGroup.PerCent = 100;
 
-            return newGroup;
-        }
+            totals.EC = Math.Round(totals.EC, 2);
 
-        public void SetGroups(ObservableCollection<CarboGroup> groupList)
-        {
-            this.groupList = groupList;
+            return totals;
         }
 
         /// <summary>
@@ -237,8 +202,6 @@ namespace CarboLifeAPI.Data
                 ? settings.defaultCarboGroupSettings
                 : new CarboGroupSettings();
 
-            groupList = new ObservableCollection<CarboGroup>();
-            elementList = new ObservableCollection<CarboElement>();
             carboLevelList = new List<CarboLevel>();
             energyProperties = new CarboEnergyProperties();
 
@@ -465,28 +428,12 @@ namespace CarboLifeAPI.Data
         }
 
         /// <summary>
-        /// Generates groups from the lose elements.
-        /// </summary>
-        public void CreateGroups()
-        {
-            //get default group settings;
-            //CarboSettings groupSettings = new CarboSettings().Load();
-            //groupSettings = groupSettings.DeSerializeXML();
-
-            //Before anything is calculated: the calculation overwrites both. See UpdateProject.
-            foreach (CarboElement ce in this.elementList)
-                ce.RememberImportedValues();
-
-            this.groupList = CarboElementImporter.GroupElementsAdvanced(this.elementList, RevitImportSettings, CarboDatabase);
-            CalculateProject();
-        }
-        /// <summary>
         /// Update all the groups with the current materials in the database.
         /// </summary>
         public void UpdateAllMaterials()
         {
             List<string> updatedmaterials = new List<string>();
-                foreach (CarboGroup gr in this.groupList)
+                foreach (CarboGroup gr in getGroupList)
                 {
                 try
                 {
@@ -497,12 +444,6 @@ namespace CarboLifeAPI.Data
                         {
                             //The material has been changed, update required. 
                             gr.Material = cm;
-
-                            if (gr.AllElements.Count > 0)
-                            {
-                                gr.RefreshValuesFromElements();
-                            }
-
                             gr.CalculateTotals();
 
                             updatedmaterials.Add(gr.MaterialName);
@@ -515,690 +456,6 @@ namespace CarboLifeAPI.Data
                 }
             }
         }
-
-        /// <summary>
-        /// Updates the project with the elements inside another carbogroup
-        /// </summary>
-        /// <param name="newProject"></param>
-        public void UpdateProject(CarboProject projectWithElements)
-        {
-            int totalNewElements;
-            int totalOldElements;
-            int updatedElements = 0;
-            int newElementsInGroup = 0;
-            int newElementsWithNoGroup = 0;
-            int deletedElements = 0;
-            int deletedGroups = 0;
-
-            //Replace All Elements iterate though each element in the new list and the following things can happen:
-            // 0. Elements that dont exist in the old file need to be deleted. This will be done first to schrink the search table
-            // 1. The item was found (id match and material match) the volumes are then replaced
-            // 2. The element wasnt found, and thus it needs to be added to a group, or a new group will be made for it.
-            // 4. cleanup, groups without elements, that had elements before will need to be deleted.
-            // 5. compound elements need to be reviewed for the future, as they can be trcky to deal with atm.
-
-            totalNewElements = projectWithElements.elementList.Count;
-            totalOldElements = this.elementList.Count;
-
-            //Update the element list;
-            this.elementList = new ObservableCollection<CarboElement>();
-            foreach (CarboElement ce in projectWithElements.elementList)
-            {
-                CarboElement ceNew = new CarboElement();
-                ceNew = ce.CopyMe();
-                this.elementList.Add(ceNew);
-            }
-
-            //this.elementList = new List<CarboElement>(projectWithElements.elementList);
-
-            //What the model says now, recorded before the calculation overwrites it.
-            foreach (CarboElement ce in projectWithElements.elementList)
-                ce.RememberImportedValues();
-
-            //The generated allowances are rebuilt from their parent groups at the end, so what was
-            //there is noted before any parent is added or removed.
-            Dictionary<CarboGroupOrigin, CarboMaterial> allowances = getAllowanceMaterials();
-            List<CarboGroup> groupsBefore = getGroupList.ToList();
-
-            //Elements that are still there but no longer belong in the group they were in, with
-            //what they were. They join another group, or get a copy of their old one.
-            Dictionary<CarboElement, KeyValuePair<CarboGroup, CarboElement>> moved =
-                new Dictionary<CarboElement, KeyValuePair<CarboGroup, CarboElement>>();
-
-            //The groups made during this update, with the group each was made after.
-            Dictionary<CarboGroup, CarboGroup> madeAfter = new Dictionary<CarboGroup, CarboGroup>();
-
-            //Clear the project so we can track the updates.
-            foreach (CarboElement ce in elementList)
-            {
-                ce.isUpdated = false;
-            }
-            foreach (CarboGroup cg in getGroupList)
-            {
-                if (cg.AllElements.Count > 0)
-                {
-                    foreach (CarboElement ce in cg.AllElements)
-                    {
-                        ce.isUpdated = false;
-                    }
-                }
-            }
-
-            Dictionary<long, List<KeyValuePair<CarboGroup, CarboElement>>> existingElements = getImportedElementsById();
-
-            //1 Update similar elements and flag the ones that are done.
-            for (int i = projectWithElements.elementList.Count - 1; i >= 0; i--)
-            {
-                CarboElement ceNew = projectWithElements.elementList[i] as CarboElement;
-                if (ceNew != null)
-                {
-                    bool isfoundinGroup = false;
-                    //bool isfoundinElementList = false;
-
-                    //Check and update the groups: the groups
-                    isfoundinGroup = updateinGroups(ceNew, existingElements, moved);
-
-                    //if the element was found and updated, 
-                    if (isfoundinGroup == true)
-                    {
-                        //remove from list, it has been done;
-                        updatedElements++;
-                        projectWithElements.elementList.RemoveAt(i);
-                        //ceNew.isUpdated = true;
-                    }
-                }
-
-            }
-
-            //Elements that wern't flagged in the new list must be new, they need to be added to the right group.
-            for (int i = projectWithElements.elementList.Count - 1; i >= 0; i--)
-            {
-                CarboElement ceNew = projectWithElements.elementList[i] as CarboElement;
-                if (ceNew != null)
-                {
-                    //each element will be assesed individually.
-                    //Look through the element list:
-                    if (ceNew.isUpdated == false)
-                    {
-                        bool insertedinGroup = false;
-
-                        //Check and update the groups: the groups
-                        insertedinGroup = insertinGroups(ceNew);
-
-                        if (insertedinGroup == true)
-                        {
-                            //The element was found in an existing group and was updated
-                            newElementsInGroup++;
-                            projectWithElements.elementList.RemoveAt(i);
-                        }
-                        else
-                        {
-                            //Elements that wern't flagged in the new list must need their own new group;
-                            //A new group need to be made for this element;
-                            newElementsWithNoGroup++;
-
-                            KeyValuePair<CarboGroup, CarboElement> origin;
-
-                            if (moved.TryGetValue(ceNew, out origin) == true)
-                                NewGroupLike(origin.Key, origin.Value, ceNew, madeAfter);
-                            else
-                            {
-                                //The same material in the same category has been mapped already, by
-                                //the user or the mapping file, so the new group follows that choice.
-                                CarboGroup similar = getGroupList.FirstOrDefault(g =>
-                                    g.IsAutoGenerated() == false && g.Material != null && g.AllElements.Any(e =>
-                                        e.Category == ceNew.Category && e.MaterialName == ceNew.MaterialName));
-
-                                if (similar != null)
-                                    NewGroupLike(similar, null, ceNew, madeAfter);
-                                else
-                                    this.NewGroup(ceNew);
-                            }
-
-                            //The materialname was given by the elements, the values now need to be matched with a own one.
-                            //cg.MaterialName = closestGroupMaterial.Name;
-                            //cg.setMaterial(closestGroupMaterial);
-
-
-                            projectWithElements.elementList.RemoveAt(i);
-
-                        }
-                    }
-                }
-            }
-
-            //Remove all the elements in groups that werent updated, and delete the groups if empty
-            for (int i = this.groupList.Count - 1; i >= 0; i--)
-            {
-                CarboGroup group = this.groupList[i] as CarboGroup;
-
-                if (group != null && group.IsAutoGenerated() == false)
-                {
-                    bool deletegroup = false;
-
-                    if (group.AllElements.Count > 0)
-                    {
-                        for (int j = group.AllElements.Count - 1; j >= 0; j--)
-                        {
-                            CarboElement ce = group.AllElements[j] as CarboElement;
-                            if (ce != null)
-                            {
-                                if (ce.isUpdated == false)
-                                {
-                                    //We found a element that doesnt exist anymore
-                                    group.AllElements.RemoveAt(j);
-                                    deletedElements++;
-                                }
-                            }
-                        }
-                        //if the group is empty after all the elemetns are deleted, remove the group;
-                        if(group.AllElements.Count == 0)
-                        {
-                            deletegroup = true;
-                        }
-                    }
-
-                    if (deletegroup == true)
-                    {
-                        this.groupList.RemoveAt(i);
-                        deletedGroups++;
-                    }
-                }
-            }
-
-            updateAllowances(allowances, groupsBefore, madeAfter);
-
-            //getElementsFromGroups;
-
-            string message =
-                "Project updated: " + Environment.NewLine +
-                "Old nr of elements: " + totalOldElements + Environment.NewLine +
-                "New nr of elements: " + totalNewElements + Environment.NewLine +
-                "Nr of elements updated: " + updatedElements + Environment.NewLine +
-                "Nr of elements added to groups: " + newElementsInGroup + Environment.NewLine +
-                "Nr of elements added to new groups: " + newElementsWithNoGroup + Environment.NewLine +
-                "Elements deleted: " + deletedElements + Environment.NewLine +
-                "Groups deleted: " + deletedGroups + Environment.NewLine;
-
-            justSaved = false;
-
-            MessageBox.Show(message, "Results", MessageBoxButton.OK);
-        }
-
-        private void NewGroup(CarboElement ceNew)
-        {
-            try
-            {
-                ceNew.isUpdated = true;
-                CarboGroup newGroup = new CarboGroup(ceNew);
-
-                CarboMaterial closestGroupMaterial = CarboDatabase.getClosestMatch(ceNew.MaterialName);
-                //cg.MaterialName = closestGroupMaterial.Name;
-                newGroup.setMaterial(closestGroupMaterial);
-                closestGroupMaterial.CalculateTotals();
-
-                this.AddGroup(newGroup);
-            }
-            catch
-            { 
-            }
-        }
-
-        /// <summary>
-        /// A group for an element that fits none of the existing ones, made after a group the user
-        /// has already set up: its material, waste, additional and life are kept, and only what the
-        /// model says about the element is different.
-        /// </summary>
-        /// <param name="source">The group to follow</param>
-        /// <param name="ceOld">The element as it was in that group, null when it is a new element</param>
-        /// <param name="ceNew">The element as it is in the model now</param>
-        /// <param name="madeAfter">Records which group the new one was made after</param>
-        private void NewGroupLike(CarboGroup source, CarboElement ceOld, CarboElement ceNew,
-            Dictionary<CarboGroup, CarboGroup> madeAfter)
-        {
-            CarboGroup newGroup = source.Clone() as CarboGroup;
-
-            //The category can be typed over in the app, so it stays unless the model's has changed.
-            if (ceOld == null || ceOld.Category != ceNew.Category)
-                newGroup.Category = ceNew.Category;
-
-            newGroup.SubCategory = ceNew.SubCategory;
-            newGroup.isExisting = ceNew.isExisting;
-            newGroup.isDemolished = ceNew.isDemolished;
-            newGroup.isSubstructure = ceNew.isSubstructure;
-            newGroup.additionalData = ceNew.AdditionalData;
-            newGroup.RcDensity = ceNew.rcDensity;
-            newGroup.Grade = ceNew.Grade;
-
-            //A correction typed into the group stays, unless it is the correction in the model that
-            //has changed, or the element was never in that group.
-            if (ceOld == null || sameImported(ceOld.ImportedCorrection, ceNew.ImportedCorrection) == false)
-            {
-                newGroup.Correction = ceNew.Correction;
-                newGroup.CorrectionDescription = "";
-            }
-
-            newGroup.getDescription(RevitImportSettings);
-
-            ceNew.isUpdated = true;
-            newGroup.AllElements.Add(ceNew);
-
-            this.AddGroup(newGroup);
-
-            CarboGroup original;
-            madeAfter[newGroup] = madeAfter.TryGetValue(source, out original) ? original : source;
-        }
-
-        private bool insertinGroups(CarboElement ceNew)
-        {
-            foreach (CarboGroup cg in getGroupList)
-            {
-                //The generated groups hold copies of other groups' elements, never new ones.
-                if (cg.IsAutoGenerated() == true)
-                    continue;
-
-                foreach (CarboElement ceOld in cg.AllElements)
-                {
-                    if (ceOld.MaterialName == ceNew.MaterialName && belongTogether(cg, ceOld, ceNew) == true)
-                    {
-                        ceNew.isUpdated = true;
-                        cg.AllElements.Add(ceNew);
-                        justSaved = false;
-
-                        return true;
-                    }
-                }
-            }
-
-            //element is not found this will be put in a new group;
-            justSaved = false;
-
-            return false;
-        }
-
-        /// <summary>
-        /// Whether the model describes two elements alike enough to share a group. The same rules,
-        /// and the same settings, as the grouping of a new import, see
-        /// CarboElementImporter.AddToCarboGroupV2.
-        ///
-        /// It compares what the model said about both, not the group's own values: a correction the
-        /// user typed into the group in the app is theirs, and is no reason to split it.
-        /// </summary>
-        private bool belongTogether(CarboGroup group, CarboElement ceOld, CarboElement ceNew)
-        {
-            if (ceOld.Category != ceNew.Category ||
-                ceOld.SubCategory != ceNew.SubCategory ||
-                ceOld.isDemolished != ceNew.isDemolished ||
-                ceOld.isExisting != ceNew.isExisting)
-                return false;
-
-            CarboGroupSettings settings = RevitImportSettings;
-
-            if (settings.IncludeSubStructure == true && ceOld.isSubstructure != ceNew.isSubstructure)
-                return false;
-
-            if (settings.IncludeAdditionalParameter == true && (ceOld.AdditionalData ?? "") != (ceNew.AdditionalData ?? ""))
-                return false;
-
-            if (settings.mapReinforcement == true && ceOld.rcDensity != ceNew.rcDensity)
-                return false;
-
-            //Not known for an element saved by an older version and no longer in the model. Then the
-            //group's own correction is the best answer there is.
-            if (settings.IncludeCorrectionParameter == true &&
-                sameImported(ceOld.ImportedCorrection ?? group.Correction, ceNew.ImportedCorrection) == false)
-                return false;
-
-            if (settings.IncludeGradeParameter == true && ceOld.ImportedGrade != null &&
-                sameImported(ceOld.ImportedGrade, ceNew.ImportedGrade) == false)
-                return false;
-
-            return true;
-        }
-
-        private static bool sameImported(string first, string second)
-        {
-            return (first ?? "").Trim() == (second ?? "").Trim();
-        }
-
-        /// <summary>Every element that came from the model, by Id, with the group it is in.</summary>
-        private Dictionary<long, List<KeyValuePair<CarboGroup, CarboElement>>> getImportedElementsById()
-        {
-            Dictionary<long, List<KeyValuePair<CarboGroup, CarboElement>>> result =
-                new Dictionary<long, List<KeyValuePair<CarboGroup, CarboElement>>>();
-
-            foreach (CarboGroup cg in getGroupList)
-            {
-                if (cg.IsAutoGenerated() == true)
-                    continue;
-
-                foreach (CarboElement ce in cg.AllElements)
-                {
-                    List<KeyValuePair<CarboGroup, CarboElement>> sameId;
-
-                    if (result.TryGetValue(ce.Id, out sameId) == false)
-                    {
-                        sameId = new List<KeyValuePair<CarboGroup, CarboElement>>();
-                        result.Add(ce.Id, sameId);
-                    }
-
-                    sameId.Add(new KeyValuePair<CarboGroup, CarboElement>(cg, ce));
-                }
-            }
-
-            return result;
-        }
-
-        [Obsolete]
-        private bool updateinElementList(CarboElement ceNew)
-        {
-            bool result = false;
-            //check all existing elements for its 
-            foreach (CarboElement ceOld in elementList)
-            {
-                bool isSimilar = isElementSimilar(ceOld, ceNew);
-                if (ceOld.Id == ceNew.Id && ceOld.MaterialName == ceNew.MaterialName && ceOld.isUpdated == false)
-                {
-                    //A match was found, update the element
-
-                        //These two match, we can update the volume
-                        ceOld.Volume = ceNew.Volume;
-                        ceOld.Volume_Total = 0;
-                        //not sure about the below:
-                        ceOld.Category = ceNew.Category;
-                        ceOld.Category = ceNew.SubCategory;
-
-                        //Set Flags
-                        ceOld.isUpdated = true;
-                    justSaved = false;
-
-                    return true;
-                }
-            }
-            //element is not found 
-            return result;
-        }
-
-        /// <summary>
-        /// Refreshes the element in the group it is already in. When the model has changed something
-        /// the groups are made by, a correction, a phase, the substructure tick, it no longer belongs
-        /// there: it is listed in moved and left for UpdateProject to place again.
-        /// </summary>
-        private bool updateinGroups(CarboElement ceNew,
-            Dictionary<long, List<KeyValuePair<CarboGroup, CarboElement>>> existingElements,
-            Dictionary<CarboElement, KeyValuePair<CarboGroup, CarboElement>> moved)
-        {
-            justSaved = false;
-
-            List<KeyValuePair<CarboGroup, CarboElement>> sameId;
-
-            if (existingElements.TryGetValue(ceNew.Id, out sameId) == false)
-                return false;
-
-            //An element can be there more than once, in several subcategories or split groups. The one
-            //it still matches in full comes first, so the others are not taken for a change.
-            foreach (KeyValuePair<CarboGroup, CarboElement> existing in sameId.OrderBy(e =>
-                belongTogether(e.Key, e.Value, ceNew) ? 0 : 1))
-            {
-                CarboElement ceOld = existing.Value;
-
-                if (isElementSimilar(ceOld, ceNew) == false)
-                    continue;
-
-                //A file saved by an older version does not know what the model said. The first
-                //update records it, and changes are seen from the next one on. Guessing instead
-                //would undo corrections the user typed into the group.
-                if (ceOld.ImportedCorrection == null)
-                    ceOld.ImportedCorrection = ceNew.ImportedCorrection;
-                if (ceOld.ImportedGrade == null)
-                    ceOld.ImportedGrade = ceNew.ImportedGrade;
-
-                if (belongTogether(existing.Key, ceOld, ceNew) == false)
-                {
-                    //Whether it is ticked into the calculation is the user's choice, not the model's.
-                    ceNew.includeInCalc = ceOld.includeInCalc;
-                    moved[ceNew] = existing;
-                    return false;
-                }
-
-                ceOld.Volume = ceNew.Volume;
-                ceOld.Volume_Total = 0;
-                ceOld.Name = ceNew.Name;
-                ceOld.Area = ceNew.Area;
-                ceOld.Level = ceNew.Level;
-                ceOld.LevelName = ceNew.LevelName;
-                ceOld.isSubstructure = ceNew.isSubstructure;
-                ceOld.AdditionalData = ceNew.AdditionalData;
-                ceOld.rcDensity = ceNew.rcDensity;
-                ceOld.ImportedCorrection = ceNew.ImportedCorrection;
-                ceOld.ImportedGrade = ceNew.ImportedGrade;
-
-                //Set Flags
-                ceOld.isUpdated = true;
-
-                return true;
-            }
-
-            //element is not found 
-            return false;
-        }
-
-        /// <summary>
-        /// The kinds of allowance group this project has, reinforcement and connections, each with
-        /// the material it is made of.
-        /// </summary>
-        private Dictionary<CarboGroupOrigin, CarboMaterial> getAllowanceMaterials()
-        {
-            Dictionary<CarboGroupOrigin, CarboMaterial> result = new Dictionary<CarboGroupOrigin, CarboMaterial>();
-
-            foreach (CarboGroup cg in getGroupList)
-            {
-                if (cg.IsAutoGenerated() == true && cg.Material != null && result.ContainsKey(cg.Origin) == false)
-                    result.Add(cg.Origin, cg.Material);
-            }
-
-            return result;
-        }
-
-        /// <summary>
-        /// Brings the reinforcement and connection groups in line with their parent groups after an
-        /// update from the model. They hold copies of the parent's elements, and kept the volumes of
-        /// the previous import.
-        ///
-        /// A group that is there is refilled rather than made again, so a material or a rate the
-        /// user has changed on it stays. A group whose parent is gone goes too. A parent made after
-        /// another group follows that group's allowances, with what the user changed on them, and
-        /// an entirely new parent gets the ones the project was already using. A parent that had
-        /// none before is left without: the user may have deleted it.
-        /// </summary>
-        /// <param name="allowances">The kinds of allowance the project had before the update</param>
-        /// <param name="groupsBefore">The groups the project had before the update</param>
-        /// <param name="madeAfter">The groups this update made after another one, with that one</param>
-        private void updateAllowances(Dictionary<CarboGroupOrigin, CarboMaterial> allowances, List<CarboGroup> groupsBefore,
-            Dictionary<CarboGroup, CarboGroup> madeAfter)
-        {
-            if (allowances.Count == 0)
-                return;
-
-            foreach (CarboGroup allowance in getGroupList.Where(g => g.IsAutoGenerated()).ToList())
-            {
-                //Without either there is nothing to refill it from, or with.
-                if (string.IsNullOrEmpty(allowance.VolumeLink) == true || allowance.Material == null)
-                    continue;
-
-                CarboGroup parent = getGroupList.FirstOrDefault(g =>
-                    g.IsAutoGenerated() == false && g.Id.ToString() == allowance.VolumeLink);
-
-                if (parent == null)
-                {
-                    groupList.Remove(allowance);
-                    continue;
-                }
-
-                //A parent without elements has a typed volume, which an update does not touch.
-                if (parent.AllElements.Count == 0)
-                    continue;
-
-                double rate = allowance.AllElements.Count > 0 ? allowance.AllElements[0].rcDensity : allowance.RcDensity;
-
-                allowance.AllElements = parent.AllElements
-                    .Select(ce => getAllowanceElement(ce, allowance.Material, allowance.Origin, rate))
-                    .ToList();
-            }
-
-            List<CarboGroup> newAllowances = new List<CarboGroup>();
-
-            foreach (CarboGroup parent in getGroupList.Except(groupsBefore).ToList())
-            {
-                if (parent.IsAutoGenerated() == true || parent.Material == null)
-                    continue;
-
-                CarboGroup source;
-                madeAfter.TryGetValue(parent, out source);
-
-                foreach (KeyValuePair<CarboGroupOrigin, CarboMaterial> allowance in allowances)
-                {
-                    if (source != null)
-                    {
-                        foreach (CarboGroup existing in groupsBefore.Where(g =>
-                            g.Origin == allowance.Key && g.Material != null && g.VolumeLink == source.Id.ToString()))
-                        {
-                            CarboGroup followed = getAllowanceLike(existing, source, parent);
-
-                            if (followed != null)
-                                newAllowances.Add(followed);
-                        }
-
-                        continue;
-                    }
-
-                    CarboGroup newAllowance = null;
-
-                    if (allowance.Key == CarboGroupOrigin.Reinforcement &&
-                        SameMaterialCategory(parent.Material.Category, RevitImportSettings.RCMaterialCategory))
-                    {
-                        newAllowance = getRCGroup(parent, allowance.Value);
-                    }
-                    else if (allowance.Key == CarboGroupOrigin.SteelConnection &&
-                        RevitImportSettings.SteelConnectionPercentage > 0 &&
-                        SameMaterialCategory(parent.Material.Category, RevitImportSettings.SteelMaterialCategory))
-                    {
-                        newAllowance = getConnectionGroup(parent, allowance.Value, RevitImportSettings.SteelConnectionPercentage,
-                            CarboGroupCategories.SteelConnections, "steel", CarboGroupOrigin.SteelConnection);
-                    }
-                    else if (allowance.Key == CarboGroupOrigin.TimberConnection &&
-                        RevitImportSettings.TimberConnectionPercentage > 0 &&
-                        SameMaterialCategory(parent.Material.Category, RevitImportSettings.TimberMaterialCategory))
-                    {
-                        newAllowance = getConnectionGroup(parent, allowance.Value, RevitImportSettings.TimberConnectionPercentage,
-                            CarboGroupCategories.TimberConnections, "timber", CarboGroupOrigin.TimberConnection);
-                    }
-
-                    if (newAllowance != null)
-                        newAllowances.Add(newAllowance);
-                }
-            }
-
-            AddGroups(newAllowances);
-        }
-
-        /// <summary>
-        /// The allowance of one group, made again for a group that was made after it.
-        /// </summary>
-        /// <param name="allowance">The reinforcement or connection group to follow</param>
-        /// <param name="source">The group that allowance belongs to</param>
-        /// <param name="parent">The group that needs one like it</param>
-        private CarboGroup getAllowanceLike(CarboGroup allowance, CarboGroup source, CarboGroup parent)
-        {
-            string sourceCorrection = source.Correction ?? "";
-            string correction = allowance.Correction ?? "";
-
-            //Another reinforcement rate in the model replaces the one that was there.
-            if (allowance.Origin == CarboGroupOrigin.Reinforcement &&
-                RevitImportSettings.mapReinforcement == true && source.RcDensity != parent.RcDensity)
-                return getRCGroup(parent, allowance.Material);
-
-            CarboGroup result = allowance.Clone() as CarboGroup;
-
-            result.VolumeLink = parent.Id.ToString();
-            result.SubCategory = parent.SubCategory;
-            result.Grade = parent.Grade;
-            result.RcDensity = parent.RcDensity;
-            result.isExisting = parent.isExisting;
-            result.isDemolished = parent.isDemolished;
-            result.isSubstructure = parent.isSubstructure;
-            result.additionalData = parent.additionalData;
-
-            //An allowance's correction is its parent's with its own share behind it. One that does
-            //not start that way was typed in by the user, and is kept as it is.
-            if (correction.StartsWith(sourceCorrection, StringComparison.Ordinal) == true)
-                result.Correction = (parent.Correction ?? "") + correction.Substring(sourceCorrection.Length);
-
-            const string substructureNote = " (Substructure)";
-            string description = (result.Description ?? "").Replace(substructureNote, "");
-            result.Description = parent.isSubstructure ? description + substructureNote : description;
-
-            double rate = allowance.AllElements.Count > 0 ? allowance.AllElements[0].rcDensity : allowance.RcDensity;
-
-            result.AllElements = parent.AllElements
-                .Select(ce => getAllowanceElement(ce, allowance.Material, allowance.Origin, rate))
-                .ToList();
-
-            return result;
-        }
-
-        /// <summary>
-        /// The copy of a parent's element that goes into its reinforcement or connection group.
-        /// </summary>
-        /// <param name="ce">The element of the parent group</param>
-        /// <param name="material">The material of the allowance</param>
-        /// <param name="origin">Which allowance it is for</param>
-        /// <param name="rcRate">The reinforcement rate in kg/m3, only used for reinforcement</param>
-        private static CarboElement getAllowanceElement(CarboElement ce, CarboMaterial material, CarboGroupOrigin origin, double rcRate)
-        {
-            CarboElement result = ce.CopyMe();
-
-            //Not the parent's tick: leaveOutAllowancesOfExcludedElements follows that, so the
-            //allowance comes back when the element does.
-            result.includeInCalc = true;
-
-            //The category this allowance belongs to, which is what the merged graphs
-            //report it under, see CarboCalcTextUtils.getMergedCategoryName.
-            result.SubCategory = ce.Category;
-            result.MaterialName = material.Name;
-            result.CarboMaterialName = material.Name;
-
-            if (origin == CarboGroupOrigin.Reinforcement)
-            {
-                result.Category = CarboGroupCategories.Reinforcement;
-                result.Name = "Reinforcement of " + ce.Name;
-                result.rcDensity = rcRate;
-            }
-            else
-            {
-                result.Category = origin == CarboGroupOrigin.TimberConnection
-                    ? CarboGroupCategories.TimberConnections
-                    : CarboGroupCategories.SteelConnections;
-                result.Name = "Connections of " + ce.Name;
-            }
-
-            return result;
-        }
-
-        private bool isElementSimilar(CarboElement ceOld, CarboElement ceNew)
-        {
-            bool result = false;
-
-            if (ceOld.Id == ceNew.Id &&
-                ceOld.MaterialName == ceNew.MaterialName &&
-                ceOld.isUpdated == false)
-            {
-                return true;
-
-            }
-            return result;
-        }
-
 
         /// <summary>
         /// After creating a mapping list, you can use this method to update all map all the groups in a project.
@@ -1219,7 +476,7 @@ namespace CarboLifeAPI.Data
             {
                 if (carboMaterialMap.Count > 0)
                 {
-                    foreach (CarboGroup gr in this.groupList)
+                    foreach (CarboGroup gr in getGroupList)
                     {
                         try
                         {
@@ -1255,10 +512,7 @@ namespace CarboLifeAPI.Data
                                         if (cm.Name != gr.MaterialName)
                                         {
                                             //Only update if the mapping file suggest a change.
-                                            gr.Material = cm;
-                                            gr.Waste = cm.WasteFactor;
-                                            gr.Density = cm.Density;
-                                            gr.RefreshValuesFromElements();
+                                            gr.setMaterial(cm);
                                             gr.CalculateTotals();
 
                                         }
@@ -1327,35 +581,13 @@ namespace CarboLifeAPI.Data
                 string.Equals(e.templateName, template, StringComparison.OrdinalIgnoreCase));
         }
 
-        /// <summary>
-        /// Resets all the isupadtedflags in all the elements and groups, usefull if you want to make precise selections
-        /// </summary>
-        public void ResetElementFlags()
-        {
-            foreach(CarboElement ce in elementList)
-            {
-                ce.isUpdated = false;
-            }
-            foreach(CarboGroup cg in groupList)
-            {
-                if(cg.AllElements.Count > 0)
-                {
-                    foreach (CarboElement ce in cg.AllElements)
-                    {
-                        ce.isUpdated = false;
-                    }
-                }
-            }
-        }
-
-
         public List<CarboDataPoint> getMaterialTotals()
         {
             List<CarboDataPoint> valueList = new List<CarboDataPoint>();
             try
             {
 
-                foreach (CarboGroup CarboGroup in this.groupList)
+                foreach (CarboGroup CarboGroup in getGroupList)
                 {
 
                     CarboDataPoint newelement = new CarboDataPoint();
@@ -1396,7 +628,7 @@ namespace CarboLifeAPI.Data
             try
             {
 
-                foreach (CarboGroup CarboGroup in this.groupList)
+                foreach (CarboGroup CarboGroup in getGroupList)
                 {
 
                     CarboDataPoint newelement = new CarboDataPoint();
@@ -1498,7 +730,7 @@ namespace CarboLifeAPI.Data
                     valueList.Add(Added);
 
 
-                foreach (CarboGroup CarboGroup in this.groupList)
+                foreach (CarboGroup CarboGroup in getGroupList)
                 {
                     double EC_A1A3 = CarboGroup.getTotalA1A3;
                     double EC_A4 = CarboGroup.getTotalA4;
@@ -1951,25 +1183,7 @@ namespace CarboLifeAPI.Data
             double uncertaintyFactor = 1 + UncertFact;
 
 
-            leaveOutAllowancesOfExcludedElements();
-
-            //This Will calculate all totals of MATERIAL SPECIFIC VALUES and set all the individual element values;
-            foreach (CarboGroup cg in groupList)
-            {
-                cg.CalculateTotals(calculateA13, calculateA4, calculateA5, calculateB, calculateC, calculateD, calculateSeq, calculateAdd, calculateSubStructure, UncertFact);
-                //EE += cg.EE;
-                EC += cg.EC;
-            }
-
-            foreach (CarboGroup cg in groupList)
-            {
-                cg.SetPercentageOf(EC);
-            }
-
-            //Once all Group Totals are calculated, print back the ECI and EC to each individual element.
-            bakeToElements();
-
-            setElementotals();
+            Calculate(getCalculationOptions());
 
             //Set Global Values if required
 
@@ -2016,95 +1230,61 @@ namespace CarboLifeAPI.Data
         }
 
         /// <summary>
-        /// Leaves the reinforcement and connection allowance of an element out of the calculation
-        /// when the element itself is left out, unticked or substructure while that is off.
-        ///
-        /// The allowance groups hold copies of their parent's elements, each with its own tick, so
-        /// taking a wall out used to leave its reinforcement in the total.
+        /// Works out every element, and from those the project's material carbon.
         /// </summary>
-        private void leaveOutAllowancesOfExcludedElements()
+        private void Calculate(CarboCalculationOptions options)
         {
-            List<CarboGroup> allowances = groupList.Where(g => g.IsAutoGenerated() && g.AllElements != null).ToList();
+            List<CarboElement> grouped = elementList.Where(e => e.GroupId != 0).ToList();
 
-            if (allowances.Count == 0)
-                return;
+            CarboCalculation.Calculate(grouped, options, elementList.FindLine);
+            setElementotals();
 
-            List<CarboGroup> parents = groupList.Where(g => g.IsAutoGenerated() == false && g.AllElements != null).ToList();
-            ILookup<long, CarboElement> everywhere = parents.SelectMany(g => g.AllElements).ToLookup(e => e.Id);
+            foreach (CarboGroup cg in getGroupList)
+                EC += cg.EC;
 
-            foreach (CarboGroup allowance in allowances)
-            {
-                CarboGroup parent = parents.FirstOrDefault(g => g.Id.ToString() == allowance.VolumeLink);
-                ILookup<long, CarboElement> inParent = parent == null ? null : parent.AllElements.ToLookup(e => e.Id);
+            foreach (CarboGroup cg in getGroupList)
+                cg.SetPercentageOf(EC);
+        }
 
-                foreach (IGrouping<long, CarboElement> copies in allowance.AllElements.GroupBy(e => e.Id))
-                {
-                    //Moved, split or merged into another group: then it is looked up by Id anywhere.
-                    List<CarboElement> originals = inParent != null && inParent.Contains(copies.Key)
-                        ? inParent[copies.Key].ToList()
-                        : everywhere[copies.Key].ToList();
-
-                    List<bool> leftOut = originals
-                        .Select(e => e.countsInCalculation(calculateSubStructure) == false).ToList();
-
-                    int i = 0;
-
-                    //One Id can be in a group more than once, a wall with two layers of the same
-                    //concrete. The copies are made in the parent's order, so they pair up one to one.
-                    //When they no longer do, the allowance only goes when every original has gone.
-                    foreach (CarboElement copy in copies)
-                    {
-                        copy.parentLeftOut = leftOut.Count == copies.Count()
-                            ? leftOut[i]
-                            : leftOut.Count > 0 && leftOut.All(o => o);
-                        i++;
-                    }
-                }
-            }
+        /// <summary>Works out some of the elements, with the project's own switches.</summary>
+        internal void CalculateElements(IList<CarboElement> elements)
+        {
+            CarboCalculation.Calculate(elements, getCalculationOptions(), elementList.FindLine);
         }
 
         /// <summary>
-        /// Iterates over all Grouped elments and applies most accurate information;
+        /// Works out the whole groups some elements are in. A correction like "+5" is about the
+        /// volume of its group, so part of a group cannot be worked out by itself.
         /// </summary>
-        private void bakeToElements()
+        internal void CalculateGroupsOf(IEnumerable<CarboElement> elements)
         {
-            foreach (CarboGroup cg in groupList)
+            HashSet<int> ids = new HashSet<int>(elements.Select(e => e.GroupId));
+            CalculateElements(elementList.Where(e => ids.Contains(e.GroupId)).ToList());
+        }
+
+        private CarboCalculationOptions getCalculationOptions()
+        {
+            return new CarboCalculationOptions
             {
-                if (cg.AllElements != null)
-                {
-                    if (cg.AllElements.Count > 0)
-                    {
-                        for (int i = 0; i <= cg.AllElements.Count - 1; i++)
-                        {
-                            CarboElement ce = cg.AllElements[i];
-                            ce.ECI = cg.ECI;
-                            ce.Correction = cg.Correction;
-
-                            //Built from the same terms as CarboGroup's own EC line, so the
-                            //element carbon adds up to the group carbon. It used to be
-                            //cg.ECI * ce.Mass, which left out the B1-B7 in-use carbon and the
-                            //B4 replacement count, so the sum of the elements never reconciled
-                            //with the group total the report prints.
-                            //Group EC is in tonnes, an element carries kg.
-                            double inuseECI = calculateB && cg.inUseProperties != null ? cg.inUseProperties.totalECI : 0;
-                            double replacements = cg.inUseProperties != null ? cg.inUseProperties.B4 : 1;
-
-                            ce.EC = (cg.ECI + inuseECI) * ce.Mass * replacements;
-                        }
-                    }
-                }
-            }
-
-
+                A13 = calculateA13,
+                A4 = calculateA4,
+                A5 = calculateA5,
+                B = calculateB,
+                C = calculateC,
+                D = calculateD,
+                Sequestration = calculateSeq,
+                Additional = calculateAdd,
+                Substructure = calculateSubStructure,
+                Uncertainty = UncertFact
+            };
         }
 
         /// <summary>
         /// Forces the Project to calculate by phase, even if is is not set by the project. Leaving blank will result in a full report of all phases.
         ///
-        /// TO REFACTOR. This is a second, hand-maintained copy of the totals in CalculateProject,
-        /// differing only in reading its per-module flags from arguments rather than from the
-        /// project, and in skipping setElementotals. Two copies of one calculation drift, and
-        /// this one had: A0 was added in kilograms to a sum of tonnes, a thousandfold error that
+        /// TO REFACTOR. The elements are worked out by the same code as in CalculateProject, but the
+        /// global values below are a second, hand-maintained copy. Two copies drift, and this one
+        /// had: A0 was added in kilograms to a sum of tonnes, a thousandfold error that
         /// survived because nothing calls this with fullResult true. It is corrected below.
         ///
         /// Two differences are still outstanding and want a proper look, not a patch:
@@ -2137,23 +1317,20 @@ namespace CarboLifeAPI.Data
             double uncertaintyFactor = 1 + UncertFact;
 
 
-            leaveOutAllowancesOfExcludedElements();
-
-            //This Will calculate all totals and set all the individual element values;
-            foreach (CarboGroup cg in groupList)
+            Calculate(new CarboCalculationOptions
             {
-                cg.CalculateTotals(cA13, cA4, cA5, cB, cC, cD, cSeq, cAdd, calculateSubStructure, UncertFact);
-                //EE += cg.EE;
-                EC += cg.EC;
-            }
+                A13 = cA13,
+                A4 = cA4,
+                A5 = cA5,
+                B = cB,
+                C = cC,
+                D = cD,
+                Sequestration = cSeq,
+                Additional = cAdd,
+                Substructure = calculateSubStructure,
+                Uncertainty = UncertFact
+            });
 
-            foreach (CarboGroup cg in groupList)
-            {
-                cg.SetPercentageOf(EC);
-            }
-
-            //Set element totals This is not done for a phase calculation
-            //setElementotals();
             //Set Global Values if required
 
             if (cA0 == true)
@@ -2205,31 +1382,22 @@ namespace CarboLifeAPI.Data
 
         private void setElementotals()
         {
-            //Generate a new ALL elements list from the calculated values in the Groups.
             //The buffer is indexed by element Id so imprinting below is a O(1) lookup per element
             //instead of a scan through the whole buffer.
             List<CarboElement> orderedBuffer;
             Dictionary<Int64, CarboElement> elementbuffer = buildElementTotalsBuffer(out orderedBuffer);
 
-            //Now Imprint them into the elements totals
-            foreach (CarboGroup cg in groupList)
-            {
-                if (cg.AllElements != null)
-                {
-                    if (cg.AllElements.Count > 0)
-                    {
-                        for (int i = 0; i<=cg.AllElements.Count - 1; i++)
-                        {
-                            CarboElement ce = cg.AllElements[i];
-                            ce.CarboMaterialName = cg.MaterialName;
+            foreach (CarboElement ce in getModelElements())
+                addBufferToElement(elementbuffer, ce);
+        }
 
-                            addBufferToElement(elementbuffer, ce);
-                        }
-                    }
-                }
-            }
-
-            justSaved = false;
+        /// <summary>
+        /// The elements that are in a group and stand for something in the model, reinforcement and
+        /// connections included. A typed volume is not one of them.
+        /// </summary>
+        private IEnumerable<CarboElement> getModelElements()
+        {
+            return elementList.Where(e => e.GroupId != 0 && e.IsTypedVolume == false);
         }
 
         /// <summary>
@@ -2255,52 +1423,19 @@ namespace CarboLifeAPI.Data
             Dictionary<Int64, CarboElement> elementbuffer = new Dictionary<Int64, CarboElement>();
             orderedBuffer = new List<CarboElement>();
 
-            foreach (CarboGroup cg in groupList)
-            {
-                if (cg.AllElements != null)
-                {
-                    if (cg.AllElements.Count > 0)
-                    {
-                        foreach (CarboElement ce in cg.AllElements)
-                        {
-                            addToBuffer(elementbuffer, orderedBuffer, ce);
-                        }
-                    }
-                }
-            }
-
-            justSaved = false;
+            foreach (CarboElement ce in getModelElements())
+                addToBuffer(elementbuffer, orderedBuffer, ce);
 
             return elementbuffer;
         }
+
         /// <summary>
         /// Get a list of all the elemetns from the Groups, these contain all the calculated and cumulitive data 
         /// </summary>
         /// <returns></returns>
         public IEnumerable<CarboElement> getElementsFromGroups()
         {
-            List<CarboElement> elementbuffer = new List<CarboElement>();
-            List<CarboElement> SortedList = new List<CarboElement>();
-
-            foreach (CarboGroup cg in groupList)
-            {
-                if (cg.AllElements != null)
-                {
-                    if (cg.AllElements.Count > 0)
-                    {
-                        foreach (CarboElement ce in cg.AllElements)
-                        {
-                            elementbuffer.Add(ce.CopyMe());
-                        }
-                    }
-                }
-            }
-
-            if(elementbuffer.Count > 0)
-                SortedList = elementbuffer.OrderBy(o => o.Id).ToList();
-
-            return SortedList;
-
+            return getModelElements().Select(e => e.CopyMe()).OrderBy(e => e.Id).ToList();
         }
 
         /// <summary>
@@ -2386,242 +1521,23 @@ namespace CarboLifeAPI.Data
             }
         }
        
-        /*
-        public void GenerateDummyList()
-        {
-            //Create a large list of dummy elements;
-            elementList = new ObservableCollection<CarboElement>();
-
-            Random rnd = new Random(1000);
-
-            for (int i = 0; i<100; i++)
-            {
-                double volume = rnd.Next(10, 100);  // creates a random Volume
-                int value1 = rnd.Next(1, 5);  // creates a random Volume
-                int value2 = rnd.Next(1, 5);  // creates a random Volume
-
-                string materialName = CarboElementImporter.getRandomMaterial(value1);
-                string category = CarboElementImporter.getRandomCategory(value2);
-                int id = rnd.Next(10000, 20000);
-
-                CarboElement carboLifeElement = new CarboElement();
-
-                carboLifeElement.Id = id;
-                carboLifeElement.MaterialName = materialName;
-                carboLifeElement.Volume = volume;
-                carboLifeElement.Category = category;
-                carboLifeElement.SubCategory = "";
-                carboLifeElement.Density = 1000;
-                //carboLifeElement.Material = new CarboMaterial(materialName);
-
-                elementList.Add(carboLifeElement);
-            }
-
-            CalculateProject();
-        }
-        */
-
-        public void Audit()
-        {
-            //Check if all groups have unique Id;
-            List<int> ids = new List<int>();
-            bool renumberGroupIds = false;
-
-            //find error
-            //The id was added to the list BEFORE asking whether the list already held it, so the
-            //answer was always yes and every project had every group renumbered on every single
-            //load. Check first, then record.
-            foreach(CarboGroup cg in groupList)
-            {
-                int idToCheck = cg.Id;
-
-                if (ids.Contains(idToCheck) == true)
-                {
-                    renumberGroupIds = true;
-                    break;
-                }
-
-                ids.Add(idToCheck);
-            }
-            //Fix
-            if(renumberGroupIds == true)
-            {
-                int idnr = 10000;
-                foreach (CarboGroup cg in groupList)
-                {
-                    cg.Id = idnr;
-                    idnr++;
-                }
-            }
-            justSaved = false;
-
-        }
-        public ObservableCollection<CarboGroup> GetGroupsWithoutElements()
-        {
-            ObservableCollection<CarboGroup> result = new ObservableCollection<CarboGroup>();
-
-            foreach (CarboGroup cg in groupList)
-            {
-                if (cg.AllElements.Count == 0)
-                    result.Add(cg);
-            }
-
-            return result;
-        }
-        public bool CreateNewGroup(string category = "")
-        {
-            bool result = false;
-
-            CarboGroup newGroup = new CarboGroup();
-            newGroup.Origin = CarboGroupOrigin.Manual;
-
-            if(category != "")
-                newGroup.Category = category;
-
-            int id = getNewId();
-            newGroup.Id = id;
-
-            AddGroup(newGroup);
-
-            justSaved = false;
-
-            return result;
-        }
-        public void AddGroups(ObservableCollection<CarboGroup> groupList)
-        {
-            foreach(CarboGroup cg in groupList)
-            {
-                AddGroup(cg);
-            }
-
-            justSaved = false;
-        }
-        public void AddGroups(List<CarboGroup> groupList)
-        {
-            foreach (CarboGroup cg in groupList)
-            {
-                AddGroup(cg);
-            }
-
-            justSaved = false;
-        }
-        private int getNewId()
-        {
-            int id = 0;
-            foreach(CarboGroup cg in groupList)
-            {
-                if(cg.Id > id)
-                {
-                    id = cg.Id;
-                }
-            }
-            return id + 1;
-        }
-        public void UpdateGroup(CarboGroup carboGroup)
-        {
-            for (int i = 0; i < groupList.Count; i++)
-            {
-                CarboGroup cg = groupList[i];
-                // Update selected group per se. 
-                // 
-                if (cg.Id == carboGroup.Id)
-                {
-                    cg = carboGroup.Copy();
-
-                    //cg.copyValues(carboGroup);
-
-                    cg.CalculateTotals();
-                    break;
-                }
-            }
-        }
-
+        /// <summary>The Revit id of every element, each one once.</summary>
         public List<Int64> GetElementIdList()
         {
-            List<Int64> validElements = new List<Int64>();
-            try
-
-            {
-                if (groupList.Count > 0)
-                {
-                    IEnumerable<CarboElement> listOfElement = getElementsFromGroups();
-
-                    foreach (CarboElement element in listOfElement)
-                    {
-                        validElements.Add(element.Id);
-                    }
-                }
-                else if(elementList.Count > 0)
-                {
-                    IEnumerable<CarboElement> listOfElement = getAllElements;
-
-                    foreach (CarboElement element in listOfElement)
-                    {
-                        validElements.Add(element.Id);
-                    }
-                }
-            }
-            catch(Exception ex)
-            {
-                
-            }
-            //Notes.Select(x => x.Author).Distinct();
-
-            return validElements.Distinct().ToList();
+            return elementList.Where(e => e.IsTypedVolume == false).Select(e => e.Id).OrderBy(id => id).Distinct().ToList();
         }
-        public void DuplicateGroup(CarboGroup carboGroup)
-        {
-            CarboGroup newCarboGroup = carboGroup.Copy();
-            newCarboGroup.Copy();
-            newCarboGroup.Description +=  "- Copy";
 
-            AddGroup(newCarboGroup);
-
-            justSaved = false;
-
-        }
-        public void PurgeElements(CarboGroup carboGroup)
-        {
-            foreach (CarboGroup cg in groupList)
-            {
-                if (cg.Id == carboGroup.Id)
-                {
-                    cg.TrucateElements();
-                }
-            }
-        }
-        public bool AddGroup(CarboGroup newGroup)
-        {
-            bool result = false;
-
-            if (!(groupList.Contains(newGroup)))
-            {
-                newGroup.Id = getNewId();
-                groupList.Add(newGroup);
-            }
-            else
-            {
-                MessageBox.Show("new group already exists");
-                return false;
-            }
-            justSaved = false;
-
-            return result;
-
-        }
         public void UpdateMaterial(CarboGroup TargetGroup, CarboMaterial NewMaterial)
         {
             if (NewMaterial != null)
             {
-                foreach (CarboGroup cg in groupList)
+                foreach (CarboGroup cg in getGroupList)
                 {
                     // Update selected group per se. 
                     // 
                     if (cg.Id == TargetGroup.Id)
                     {
-                        cg.MaterialName = NewMaterial.Name;
-                        cg.Material = NewMaterial;
-                        cg.Waste = NewMaterial.WasteFactor;
+                        cg.setMaterial(NewMaterial);
 
                         //Picked by hand in the material selector, so this group is settled and
                         //stops carrying the matcher's review note. Same reasoning as the mapper.
@@ -2631,9 +1547,7 @@ namespace CarboLifeAPI.Data
                     //Update all idential materials
                     if (cg.Material.Id == NewMaterial.Id)
                     {
-                        cg.MaterialName = NewMaterial.Name;
-                        cg.Material = NewMaterial;
-                        cg.Waste = NewMaterial.WasteFactor;
+                        cg.setMaterial(NewMaterial);
 
                         cg.SetMaterialProvenance(CarboMaterialSource.UserAssigned, 1, "");
                     }
@@ -2643,149 +1557,6 @@ namespace CarboLifeAPI.Data
             justSaved = false;
 
         }
-        public void DeleteGroup(CarboGroup groupToDelete)
-        {
-            groupList.Remove(groupToDelete);
-            CalculateProject();
-        }
-        public void AddElement(CarboElement carboElement)
-        {
-            elementList.Add(carboElement);
-            justSaved = false;
-        }
-        public CarboProject DeSerializeXML(string myPath)
-        { 
-            if (File.Exists(myPath))
-            {
-                try
-                {
-                    XmlSerializer ser = new XmlSerializer(typeof(CarboProject));
-                    CarboProject bufferproject;
-
-                    using (FileStream fs = new FileStream(myPath, FileMode.Open, FileAccess.Read, FileShare.Read))
-                    {
-                        bufferproject = ser.Deserialize(fs) as CarboProject;
-                        bufferproject.justSaved = false;
-                    }
-                    bufferproject.filePath = myPath;
-                    bufferproject.UpgradeGroupOrigins();
-
-                    //A project carries its own copy of the material database, so an existing file
-                    //gets the built in "<Empty>" material here rather than only new ones having it.
-                    if (bufferproject.CarboDatabase != null)
-                        bufferproject.CarboDatabase.EnsureSystemMaterials();
-
-                     return bufferproject;
-                }
-                catch (Exception ex)
-                {
-                    System.Windows.MessageBox.Show(ex.Message);
-                    return null;
-                }
-            }
-            return null;
-        }
-        /// <summary>
-        /// A file written before CarboGroup.Origin existed carries only the two legacy flags, so
-        /// every group in it reads back as Other. Called straight after loading, this recovers the
-        /// origin of the generated groups from those flags. Groups that were neither reinforcement
-        /// nor a connection allowance stay Other: the file simply never recorded which they were.
-        /// </summary>
-        internal void UpgradeGroupOrigins()
-        {
-            if (groupList == null)
-                return;
-
-            foreach (CarboGroup grp in groupList)
-            {
-                if (grp != null)
-                    grp.UpgradeOriginFromLegacyFlags();
-            }
-        }
-
-        public bool SerializeXML(string myPath)
-        {
-            try
-            {
-                foreach(CarboGroup grp in groupList)
-                {
-                    grp.Material.materiaA4Properties.calcResult = "";
-                }
-                
-                XmlSerializer ser = new XmlSerializer(typeof(CarboProject));
-
-                //delete all resultdata
-                foreach (CarboMaterial cm in CarboDatabase.CarboMaterialList)
-                {
-                    cm.materiaA4Properties.calcResult = "";
-                    cm.materialC1C4Properties.c2Properties.calcResult = "";
-                    cm.materialC1C4Properties.calcResult = "";
-                }
-
-                PathUtils.SaveSafely(myPath, stream => ser.Serialize(stream, this));
-                justSaved = true;
-                return true;
-
-            }
-            catch (Exception ex)
-            {
-                System.Windows.MessageBox.Show(ex.Message);
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// The whole project as compressed XML, for undo. Two snapshots of the same state are
-        /// byte for byte equal, which is how an unchanged project is told apart from an edit.
-        ///
-        /// justSaved and filePath are written blank: saving is not an edit, and undoing must not
-        /// move the project back to a file name it had before a Save As.
-        /// </summary>
-        public byte[] ToSnapshot()
-        {
-            bool savedFlag = justSaved;
-            string savedPath = filePath;
-
-            try
-            {
-                justSaved = false;
-                filePath = "";
-
-                using (MemoryStream ms = new MemoryStream())
-                {
-                    //Entitize, or net48 writes \r\n raw and reads it back as \n, so multi-line text changes.
-                    System.Xml.XmlWriterSettings settings = new System.Xml.XmlWriterSettings { NewLineHandling = System.Xml.NewLineHandling.Entitize };
-
-                    using (System.IO.Compression.GZipStream zip = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionLevel.Fastest))
-                    using (System.Xml.XmlWriter writer = System.Xml.XmlWriter.Create(zip, settings))
-                        new XmlSerializer(typeof(CarboProject)).Serialize(writer, this);
-
-                    return ms.ToArray();
-                }
-            }
-            finally
-            {
-                justSaved = savedFlag;
-                filePath = savedPath;
-            }
-        }
-
-        /// <summary>Reads back a <see cref="ToSnapshot"/>. The caller sets filePath and justSaved.</summary>
-        public static CarboProject FromSnapshot(byte[] snapshot)
-        {
-            CarboProject project;
-
-            using (MemoryStream ms = new MemoryStream(snapshot))
-            using (System.IO.Compression.GZipStream zip = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionMode.Decompress))
-                project = (CarboProject)new XmlSerializer(typeof(CarboProject)).Deserialize(zip);
-
-            //As in DeSerializeXML: the database constructor adds "<Empty>" and the XML adds it again.
-            if (project.CarboDatabase != null)
-                project.CarboDatabase.EnsureSystemMaterials();
-
-            return project;
-        }
-
         /// <summary>
         /// This Method will re-calculate the design life consequences of a project
         /// It will need to go through all groups to ensure the replacement factor is adjusted
@@ -2800,10 +1571,10 @@ namespace CarboLifeAPI.Data
             energyProperties.calculate(designLifeNew);
 
             //The Groups.
-            foreach(CarboGroup group in groupList)
+            foreach (CarboElement element in elementList)
             {
-                //Calculate Factor;
-                group.inUseProperties.calculate(designLifeNew);
+                if (element.inUseProperties != null)
+                    element.inUseProperties.calculate(designLifeNew);
             }
 
             this.CalculateProject();
@@ -2864,38 +1635,6 @@ namespace CarboLifeAPI.Data
             return result;
         }
         /// <summary>
-        /// Removes every group the app generated itself with one of the given origins, and returns
-        /// how many went. Regenerating calls this first so a rebuild never doubles up, and the
-        /// remove commands in the interface call it on its own.
-        /// </summary>
-        /// <param name="origins">Which generated groups to remove, all of them when left empty</param>
-        public int RemoveAutoGroups(params CarboGroupOrigin[] origins)
-        {
-            int removed = 0;
-
-            for (int i = groupList.Count - 1; i >= 0; i--)
-            {
-                CarboGroup grp = groupList[i] as CarboGroup;
-
-                if (grp == null || grp.IsAutoGenerated() == false)
-                    continue;
-
-                //An empty list means every generated group.
-                if (origins != null && origins.Length > 0 && Array.IndexOf(origins, grp.Origin) < 0)
-                    continue;
-
-                grp.AllElements.Clear();
-                groupList.RemoveAt(i);
-                removed++;
-            }
-
-            if (removed > 0)
-                justSaved = false;
-
-            return removed;
-        }
-
-        /// <summary>
         /// Rebuilds the reinforcement allowance groups and switches the allowance on. Asking for
         /// them is the same intent as ticking the box at import, and recording it keeps them through
         /// a later rebuild instead of the switch quietly dropping them again.
@@ -2943,7 +1682,7 @@ namespace CarboLifeAPI.Data
             //create the reinforcment groups
             List<CarboGroup> newRCGroups = new List<CarboGroup>();
 
-            foreach(CarboGroup grp in groupList)
+            foreach(CarboGroup grp in getGroupList)
             {
                 if (grp == null || grp.IsAutoGenerated() == true)
                     continue;
@@ -2991,20 +1730,6 @@ namespace CarboLifeAPI.Data
 
         private CarboGroup getRCGroup(CarboGroup grp, CarboMaterial reinforcementMaterial)
         {
-            CarboGroup result = grp.Copy();
-            result.AllElements.Clear();
-
-            result.setMaterial(reinforcementMaterial);
-            result.Origin = CarboGroupOrigin.Reinforcement;
-            result.VolumeLink = grp.Id.ToString();
-
-            //The material above came out of the import settings, so this group was never a guess.
-            //Copying the parent brought the parent's match score and review note with it, and
-            //those describe the match made against the parent's concrete material name: left in
-            //place every reinforcement group turned up in the review list, quoting a note about
-            //the concrete while showing the rebar material.
-            result.SetMaterialProvenance(CarboMaterialSource.Generated, 1, "");
-
             //if there is an override to the values check this now?
             CarboNumProperty rcDensityProperty = null;
 
@@ -3012,13 +1737,13 @@ namespace CarboLifeAPI.Data
             //description rather than passing itself off as the rate somebody asked for.
             CarboRcCategoryMatch rcMatch = null;
 
-            if (result.RcDensity == 0)
+            if (grp.RcDensity == 0)
             {
                 //Was a plain ==, so only a category spelt exactly as the csv spells it found its
                 //rate and everything else silently took the 100 kg/m3 default below. The category
                 //is typed into a Revit parameter by hand as often as it comes from the Revit
                 //category name, so case, spacing and a plural all have to be forgiven.
-                rcMatch = CarboRcCategoryMatcher.Match(RevitImportSettings.rcQuantityMap, result.Category);
+                rcMatch = CarboRcCategoryMatcher.Match(RevitImportSettings.rcQuantityMap, grp.Category);
 
                 if (rcMatch.Found == true)
                     rcDensityProperty = rcMatch.Property;
@@ -3028,7 +1753,7 @@ namespace CarboLifeAPI.Data
                 rcDensityProperty = new CarboNumProperty
                 {
                     PropertyName = "Manually Specified",
-                    Value = result.RcDensity
+                    Value = grp.RcDensity
                 };
             }
 
@@ -3049,6 +1774,8 @@ namespace CarboLifeAPI.Data
             //CreateReinforcementGroup reports this once, before the loop. Silent here.
             if (reinforcementMaterial == null || reinforcementMaterial.Density <= 0)
                 return null;
+
+            CarboGroup result = NewAllowanceGroup(grp, reinforcementMaterial, CarboGroupOrigin.Reinforcement, rcDensityProperty.Value);
 
             //correction, if a correction exists add it to the existing;
             //This builds an expression that gets parsed back by StringToFormula, so it must be invariant.
@@ -3080,23 +1807,6 @@ namespace CarboLifeAPI.Data
             if (result.isSubstructure == true)
             {
                 result.Description += " (Substructure)";
-            }
-
-            //based on the values set a volume;
-            if (grp.AllElements.Count > 0)
-            {
-                //this is the script for element based groups
-
-                foreach(CarboElement ce in grp.AllElements)
-                {
-                    result.AllElements.Add(getAllowanceElement(ce, reinforcementMaterial, CarboGroupOrigin.Reinforcement, rcDensityProperty.Value));
-                }
-            }
-            else
-            {
-                //this is the script for non-element based groups
-                //No element needs to be created at the moment.
-
             }
 
             return result;
@@ -3225,7 +1935,7 @@ namespace CarboLifeAPI.Data
             if (connectionMaterial == null)
                 return result;
 
-            foreach (CarboGroup grp in groupList)
+            foreach (CarboGroup grp in getGroupList)
             {
                 //Generated groups are allowances themselves, they must not get allowances of their own.
                 if (grp == null || grp.IsAutoGenerated() == true)
@@ -3253,17 +1963,7 @@ namespace CarboLifeAPI.Data
         private CarboGroup getConnectionGroup(CarboGroup grp, CarboMaterial connectionMaterial, double percentage,
                                               string groupCategory, string volumeName, CarboGroupOrigin origin)
         {
-            CarboGroup result = grp.Copy();
-            result.AllElements.Clear();
-
-            result.setMaterial(connectionMaterial);
-            result.Origin = origin;
-            result.VolumeLink = grp.Id.ToString();
-
-            //Same as getRCGroup: the connection material came out of the import settings, and the
-            //match score and review note copied off the parent belong to the parent's steel or
-            //timber material, not to the plate or fixing material now on this group.
-            result.SetMaterialProvenance(CarboMaterialSource.Generated, 1, "");
+            CarboGroup result = NewAllowanceGroup(grp, connectionMaterial, origin, 0);
 
             //The allowance is a fraction of the volume of the group it belongs to.
             //This builds an expression that gets parsed back by StringToFormula, so it must be invariant.
@@ -3286,40 +1986,12 @@ namespace CarboLifeAPI.Data
                 result.Description += " (Substructure)";
             }
 
-            //based on the values set a volume;
-            if (grp.AllElements.Count > 0)
-            {
-                //this is the script for element based groups
-                foreach (CarboElement ce in grp.AllElements)
-                {
-                    result.AllElements.Add(getAllowanceElement(ce, connectionMaterial, origin, 0));
-                }
-            }
-
             return result;
         }
 
         public List<string> getSortedLevelList()
         {
-            List<string> levelList = new List<string>();
-            try
-            {
-                IList<CarboElement> elementList = getElementsFromGroups().ToList();
-                levelList = elementList.Select(x => x.LevelName).Distinct().ToList();
-            
-            }
-            catch (Exception ex) { }
-
-            return levelList;
-        }
-
-        public void DeleteAllGroups()
-        {
-            try
-            {
-                this.groupList.Clear();
-            }
-            catch (Exception ex) { }
+            return getModelElements().OrderBy(x => x.Id).Select(x => x.LevelName).Distinct().ToList();
         }
 
         /// <summary>
@@ -3329,10 +2001,7 @@ namespace CarboLifeAPI.Data
         {
             List<CarboGroup> result = new List<CarboGroup>();
 
-            if (groupList == null)
-                return result;
-
-            foreach (CarboGroup grp in groupList)
+            foreach (CarboGroup grp in getGroupList)
             {
                 if (grp != null && grp.NeedsMaterialReview() == true)
                     result.Add(grp);
@@ -3357,10 +2026,7 @@ namespace CarboLifeAPI.Data
         {
             int matched = 0;
 
-            if (groupList == null)
-                return matched;
-
-            foreach (CarboGroup grp in groupList)
+            foreach (CarboGroup grp in getGroupList)
             {
                 if (grp != null && grp.IsAutoGenerated() == false)
                     matched++;
@@ -3423,10 +2089,7 @@ namespace CarboLifeAPI.Data
         {
             List<string> findings = new List<string>();
 
-            if (groupList == null)
-                return findings;
-
-            foreach (CarboGroup grp in groupList)
+            foreach (CarboGroup grp in getGroupList)
             {
                 if (grp == null)
                 {
@@ -3524,7 +2187,7 @@ namespace CarboLifeAPI.Data
 
         public void RemoveWaste()
         {
-            foreach(CarboGroup grp in groupList)
+            foreach(CarboGroup grp in getGroupList)
             {
                 grp.Waste = 0;
             }

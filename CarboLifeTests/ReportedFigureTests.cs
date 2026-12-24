@@ -146,7 +146,7 @@ namespace CarboLifeTests
             CarboProject project = TestProjects.ThreeElementProject();
             CarboGroup second = new CarboGroup();
             second.Material = TestProjects.Material("Second material");
-            second.AllElements.Add(TestProjects.Element(1, 0.1));
+            second.AddElement(TestProjects.Element(1, 0.1));
             project.AddGroup(second);
             project.CalculateProject();
 

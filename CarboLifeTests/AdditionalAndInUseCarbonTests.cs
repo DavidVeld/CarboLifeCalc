@@ -39,6 +39,7 @@ namespace CarboLifeTests
             CarboB1B7Properties inUse = project.getGroupList[0].inUseProperties;
             inUse.B2 = 0.5;
             inUse.calculate(project.designLife);
+            project.getGroupList[0].inUseProperties = inUse;
             project.calculateB = calculateB;
 
             project.CalculateProject();
@@ -54,8 +55,10 @@ namespace CarboLifeTests
         public void A_copied_group_keeps_its_in_use_carbon()
         {
             CarboGroup group = TestProjects.ThreeElementProject().getGroupList[0];
-            group.inUseProperties.B2 = 0.5;
-            group.inUseProperties.calculate(60);
+            CarboB1B7Properties inUse = group.inUseProperties;
+            inUse.B2 = 0.5;
+            inUse.calculate(60);
+            group.inUseProperties = inUse;
 
             Assert.Equal(0.5, group.Copy().inUseProperties.totalECI, Precision);
         }

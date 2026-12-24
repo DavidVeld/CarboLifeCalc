@@ -85,7 +85,7 @@ namespace CarboLifeTests
 
             CarboGroup second = new CarboGroup();
             second.Material = TestProjects.Material("Second material");
-            second.AllElements.Add(TestProjects.Element(1, 0.5));
+            second.AddElement(TestProjects.Element(1, 0.5));
             project.AddGroup(second);
 
             first.AllElements.Single(e => e.Id == 1).includeInCalc = false;
@@ -208,10 +208,7 @@ namespace CarboLifeTests
             CarboProject project = ReinforcedProject(out concrete, out rebar);
             CarboElement element = concrete.AllElements.Single(e => e.Id == 2);
 
-            CarboGroup other = concrete.Clone() as CarboGroup;
-            concrete.AllElements.Remove(element);
-            other.AllElements.Add(element);
-            project.AddGroup(other);
+            project.MoveToNewGroup(new[] { element });
 
             element.includeInCalc = false;
             project.CalculateProject();
@@ -257,7 +254,7 @@ namespace CarboLifeTests
 
             CarboGroup second = new CarboGroup();
             second.Material = TestProjects.Material("Second material");
-            second.AllElements.Add(TestProjects.Element(1, 0.5));
+            second.AddElement(TestProjects.Element(1, 0.5));
             project.AddGroup(second);
 
             //Element 1 is left out of the first group only.

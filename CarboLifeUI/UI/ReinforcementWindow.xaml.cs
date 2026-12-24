@@ -94,16 +94,14 @@ namespace CarboLifeUI.UI
         {
             double steelDensity = material.Density;
             double steelWeight = volume * density;
-            double steelVolume = steelWeight / steelDensity;
+            //The <Empty> material has no density, dividing by it makes the whole project NaN.
+            double steelVolume = steelDensity > 0 ? steelWeight / steelDensity : 0;
 
             reinforcementGroup.Volume = steelVolume;
-            reinforcementGroup.Mass = steelWeight;
             reinforcementGroup.SubCategory = "";
             reinforcementGroup.Category = "Reinforcement";
             reinforcementGroup.Material = material;
-            reinforcementGroup.MaterialName = material.Name;
-            reinforcementGroup.Density =  material.Density;
-            reinforcementGroup.ECI =  material.ECI;
+            reinforcementGroup.CalculateTotals();
 
             reinforcementGroup.Description = "Reinforcement of: " + volume + "m³ " +  " With: " + density + " kg/m³ Reinforcement";
            

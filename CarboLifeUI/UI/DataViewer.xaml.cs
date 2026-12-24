@@ -118,6 +118,25 @@ namespace CarboLifeUI.UI
             }
         }
 
+        /// <summary>
+        /// The Delete key takes the selected elements out of the project. The grid shows a list made
+        /// for it, so removing the rows there would leave the elements in the calculation.
+        /// </summary>
+        private void Dgv_Elements_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Delete || e.OriginalSource is TextBox)
+                return;
+
+            List<CarboElement> selected = dgv_Elements.SelectedItems.OfType<CarboElement>().ToList();
+
+            if (selected.Count == 0)
+                return;
+
+            e.Handled = true;
+            CarboLifeProject.RemoveElements(selected);
+            ApplyAndRefresh();
+        }
+
         private void Btn_Calculate_Click(object sender, RoutedEventArgs e)
         {
             Calculate();
@@ -275,8 +294,7 @@ namespace CarboLifeUI.UI
                 }
 
                 //The element grid below follows the selection, so put it back too.
-                if (first != null)
-                    dgv_Elements.ItemsSource = first.AllElements;
+                dgv_Elements.ItemsSource = first == null ? null : first.AllElements;
 
                 SetVerticalScrollOffset(dgv_Overview, scrollOffset);
             }
@@ -435,16 +453,11 @@ namespace CarboLifeUI.UI
                             {
                                 carboGroup.Correction = textExpression;
                                 carboGroup.CalculateTotals();
-
-                                CarboLifeProject.UpdateGroup(carboGroup);
-
                             }
                             else
                             {
                                 carboGroup.Correction = "";
                                 carboGroup.CalculateTotals();
-
-                                CarboLifeProject.UpdateGroup(carboGroup);
                             }
                         }
                         if (dgc.Header.ToString().StartsWith("Volume"))
@@ -454,7 +467,6 @@ namespace CarboLifeUI.UI
                                 if (textUnchanged == false)
                                     MessageBox.Show("The volume of this group is calculated using the elements' volumes extracted from the 3D model," + Environment.NewLine + " you need to purge the elements before overriding the volume");
                                 carboGroup.CalculateTotals();
-                                CarboLifeProject.UpdateGroup(carboGroup);
 
                                 //System.Threading.Thread.Sleep(500);
                                 //Calculate();
@@ -467,8 +479,6 @@ namespace CarboLifeUI.UI
                                     carboGroup.Volume = volumeEdit;
 
                                     carboGroup.CalculateTotals();
-                                    CarboLifeProject.UpdateGroup(carboGroup);
-                                    //carboGroup.CalculateTotals();
                                 }
                             }
                         }
@@ -482,8 +492,6 @@ namespace CarboLifeUI.UI
                                 carboGroup.Waste = wastevalue;
 
                                 carboGroup.CalculateTotals();
-                                CarboLifeProject.UpdateGroup(carboGroup);
-                                //carboGroup.CalculateTotals();
                             }
                         }
                         //Additional:
@@ -495,8 +503,6 @@ namespace CarboLifeUI.UI
                                 carboGroup.Additional = additional;
 
                                 carboGroup.CalculateTotals();
-                                CarboLifeProject.UpdateGroup(carboGroup);
-                                //carboGroup.CalculateTotals();
                             }
                         }
 
@@ -506,11 +512,11 @@ namespace CarboLifeUI.UI
                             double b4 = DataExportUtils.ReadCsvDouble(t.Text);
                             if (b4 != 0)
                             {
-                                carboGroup.inUseProperties.B4 = b4;
+                                CarboB1B7Properties inUse = carboGroup.inUseProperties;
+                                inUse.B4 = b4;
+                                carboGroup.inUseProperties = inUse;
 
                                 carboGroup.CalculateTotals();
-                                CarboLifeProject.UpdateGroup(carboGroup);
-                                //carboGroup.CalculateTotals();
                             }
                         }
                         //The below triggers an error when switching cells too fast, no idea why need to resolve.
@@ -567,8 +573,8 @@ namespace CarboLifeUI.UI
                     selectedGroups.Add(cg);
                 }
 
-                CarboGroup bufferGroup = selectedGroups[0].Copy();
-
+                //One typed volume, so the volumes of the other groups can be added to it.
+                CarboGroup bufferGroup = selectedGroups[0].Clone() as CarboGroup;
 
                 for (int i = 1; i <= (selectedGroups.Count - 1); i++)
                 {
@@ -716,54 +722,15 @@ namespace CarboLifeUI.UI
             try
             {
                 List<CarboElement> selectedCarboElementList = new List<CarboElement>();
-                List<CarboElement> carboElementsToCopy = new List<CarboElement>();
 
                 selectedCarboElementList = dgv_Elements.SelectedItems.Cast<CarboElement>().ToList();
 
                 if (selectedCarboElementList.Count > 0)
                 {
 
-                    foreach (CarboElement carboElement in selectedCarboElementList)
-                    {
-                        carboElementsToCopy.Add(carboElement.CopyMe());
-                    }
-
                     CarboGroup selectedCarboGroup = (CarboGroup)dgv_Overview.SelectedItem;
 
-                    //Reset all findme flags.
-                    CarboLifeProject.ResetElementFlags();
-
-                    //Flag the elements that require updating
-                    foreach (CarboElement ce in selectedCarboElementList)
-                    {
-                        ce.isUpdated = true;
-                    }
-
-                    List<CarboElement> allCarboElementList = selectedCarboGroup.AllElements;
-                    CarboGroup newGroup = selectedCarboGroup.Copy();
-
-                    //move all elements to the new group
-                    newGroup.AllElements = carboElementsToCopy;
-                    newGroup.Description = "Copy of: " + newGroup.Description;
-
-                    //remove the old ones from the list
-                    foreach (CarboElement ce in selectedCarboElementList)
-                    {
-                        for (int j = selectedCarboGroup.AllElements.Count - 1; j >= 0; j--)
-                        {
-                            CarboElement ceg = selectedCarboGroup.AllElements[j];
-                            if(ceg != null)
-                            {
-                                if (ce.Id == ceg.Id)
-                                {
-                                    selectedCarboGroup.AllElements.RemoveAt(j);
-                                }
-                            }
-                        }
-                    }
-
-                    //Add the new group
-                    CarboLifeProject.AddGroup(newGroup);
+                    CarboLifeProject.MoveToNewGroup(selectedCarboElementList, "Copy of: " + selectedCarboGroup.Description);
 
                     MessageBox.Show(selectedCarboElementList.Count + " elements moved to new group", "Message", MessageBoxButton.OK);
 
@@ -789,26 +756,7 @@ namespace CarboLifeUI.UI
 
                 if (selectedCarboGroupList != null && selectedCarboGroupList.Count > 1)
                 {
-                    CarboGroup FirstCarboGroup = selectedCarboGroupList[0];
-
-                    CarboGroup mergedCarboGroup = FirstCarboGroup.Copy();
-                    mergedCarboGroup.AllElements = new List<CarboElement>();
-
-                    foreach (CarboGroup gc in selectedCarboGroupList)
-                    {
-                        if (gc.AllElements.Count > 0)
-                        {
-                            foreach (CarboElement ce in gc.AllElements)
-                            {
-                                mergedCarboGroup.AllElements.Add(ce);
-                            }
-                        }
-                    }
-                    CarboLifeProject.AddGroup(mergedCarboGroup);
-                    foreach (CarboGroup cg in selectedCarboGroupList)
-                    {
-                        CarboLifeProject.DeleteGroup(cg);
-                    }
+                    CarboLifeProject.MergeGroups(selectedCarboGroupList);
                 }
 
                 ApplyAndRefresh();
@@ -907,7 +855,6 @@ namespace CarboLifeUI.UI
             {
                 //Check if a group has been selected:
                 CarboGroup PotentialSelectedCarboGroup = new CarboGroup();
-                PotentialSelectedCarboGroup.MaterialName = "";
 
                 if (dgv_Overview.SelectedItems.Count > 0)
                 {
@@ -1023,16 +970,8 @@ namespace CarboLifeUI.UI
 
                 if(splitter.dialogOk == true)
                 {
-                    //Update List of Current
-                    carboGroup.AllElements.Clear();
-
-                    foreach (CarboElement el in splitter.GrpPassed.AllElements)
-                    {
-                        carboGroup.AllElements.Add(el);
-                    }
-
-                    //Add new list
-                    CarboLifeProject.AddGroup(splitter.GrpFiltered);
+                    //What was found gets a group of its own, the rest stays where it is.
+                    CarboLifeProject.MoveToNewGroup(splitter.FoundElements);
                     ApplyAndRefresh();
                 }
 

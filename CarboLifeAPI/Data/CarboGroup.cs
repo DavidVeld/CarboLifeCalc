@@ -1,169 +1,515 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace CarboLifeAPI.Data
 {
-    [Serializable]
-
+    /// <summary>
+    /// A set of elements looked at together: a row of the calculation grid.
+    ///
+    /// It holds no quantities. Every number is added up from the elements when it is asked for, and
+    /// setting a property sets it on every element, so a group and its elements cannot disagree.
+    /// The project makes its groups from CarboElement.GroupId, see CarboProject.getGroupList, and
+    /// CarboProject.GroupElementsBy makes them from anything else.
+    ///
+    /// A group made with new stands on its own until CarboProject.AddGroup takes its elements in.
+    /// It starts with one typed volume, which the first real element replaces.
+    /// </summary>
     public class CarboGroup : ICloneable
     {
-        public int Id { get; set; }
-        public string MaterialName { get; set; }
-        public string Category { get; set; }
-        public string SubCategory { get; set; }
-        public string Description { get; set; }
-        public double Volume { get; set; }
+        /// <summary>What a group shows for a property its elements do not agree on.</summary>
+        public const string Varies = "Varies";
+
+        private List<CarboElement> lines;
+
+        /// <summary>True for a selection of elements that is not one of the project's own groups.</summary>
+        private readonly bool isSelection;
+
+        /// <summary>The project this is a group of, null while it stands on its own.</summary>
+        internal CarboProject Project { get; private set; }
+
+        public CarboGroup()
+        {
+            CarboElement typed = NewTypedVolume();
+            typed.GroupId = -999;
+
+            lines = new List<CarboElement> { typed };
+        }
+
+        /// <summary>A group of its own around one element from an import, which is copied.</summary>
+        public CarboGroup(CarboElement carboElement)
+        {
+            CarboElement element = carboElement.CopyMe();
+            element.GroupId = -999;
+            StartImportedGroup(element);
+            element.Description = "New Group";
+
+            lines = new List<CarboElement> { element };
+        }
+
+        /// <summary>A way of looking at elements that are somewhere else already.</summary>
+        /// <param name="project">The project they are in, null for elements on their own</param>
+        /// <param name="elements">At least one element</param>
+        /// <param name="selection">True when they do not have to share a GroupId</param>
+        internal CarboGroup(CarboProject project, List<CarboElement> elements, bool selection)
+        {
+            isSelection = selection;
+            Project = project;
+            lines = elements;
+        }
+
+        internal static CarboElement NewTypedVolume()
+        {
+            CarboElement typed = new CarboElement();
+            typed.IsTypedVolume = true;
+            typed.MaterialName = "";
+            typed.CarboMaterialName = "";
+            typed.Category = "";
+            return typed;
+        }
 
         /// <summary>
-        /// This is a reserved value to get volumes from another group to calculate current. Useful for Reinforce,emt/
+        /// The first element of a group: it takes over what the model says about it. Anything it
+        /// had from a group in another project is dropped, apart from its material.
         /// </summary>
-        public string VolumeLink { get; set; }
+        internal static void StartImportedGroup(CarboElement element)
+        {
+            CarboElement blank = new CarboElement();
+            blank.GroupId = element.GroupId;
+            blank.Correction = element.Correction;
+            blank.Material = element.Material;
+            blank.MatchConfidence = 0;
+            element.JoinGroupOf(blank);
 
-        public string Grade {  get; set; }
-        public double TotalVolume { get; set; }
-        //Calculated Values;
-        public double Density { get; set; }
-        public double Mass { get; set; }
+            element.GroupCategory = element.Category;
+            element.GroupSubCategory = element.SubCategory;
+            element.Origin = CarboGroupOrigin.Import;
+        }
 
-/// <summary>
-/// Total kgCO2/kg per kg.
-/// </summary>
-        public double ECI { get; set; }
+        // ---- The elements ----
 
-        /// <summary>
-        /// Total CO2e in Ton
-        /// </summary>
-        public double EC { get; set; }
-        public double PerCent { get; set; }
-
-        // Advanced Values
-        /// <summary>
-        /// A volume correcting value
-        /// </summary>
-        public string Correction { get; set; }
-        public string CorrectionDescription { get; set; }
-        /// <summary>
-        /// The faste factor
-        /// </summary>
-        public double Waste { get; set; }
-        public string WasteDescription { get; set; }
-        /// <summary>
-        /// Any additional embodied carbon in this group
-        /// </summary>
-        public double Additional { get; set; }
-        public string AdditionalDescription { get; set; }
-
-        /// <summary>
-        /// In Use Values
-        /// </summary>
-        ///       
-        public CarboB1B7Properties inUseProperties { get; set; }
-
-        /// <summary>
-        /// The group material
-        ///</summary>
-        public CarboMaterial Material {get;set;}
-        public List<CarboElement> AllElements { get; set; }
-
-  
-        /// The below values are required to corectly group elements to their home group:
-
-        public bool isExisting { get; set; }
-        public bool isDemolished { get; set; }
-        public bool isSubstructure { get; set; }
-        public string additionalData { get; set; }
-        public double getVolumeECI
+        /// <summary>Everything in the group, a typed volume included.</summary>
+        internal List<CarboElement> Lines
         {
             get
             {
-                return Density * ECI;
+                if (Project != null && isSelection == false)
+                    Project.RefreshGroups();
+
+                return lines;
             }
         }
-        public double getTotalA1A3
+
+        /// <summary>Called by the project when the elements in the group have changed.</summary>
+        internal void SetLines(CarboProject project, List<CarboElement> elements)
+        {
+            Project = project;
+            lines = elements;
+        }
+
+        /// <summary>The group is not in the project any more. It keeps the elements it had.</summary>
+        internal void Detach()
+        {
+            Project = null;
+        }
+
+        /// <summary>
+        /// The elements that come from the model, or are generated from one. Empty for a typed
+        /// volume. Read only: elements go in and out through AddElement, or through the project
+        /// once the group is in one.
+        /// </summary>
+        public IReadOnlyList<CarboElement> AllElements
+        {
+            get { return Lines.Where(e => e.IsTypedVolume == false).ToList(); }
+        }
+
+        /// <summary>
+        /// Puts an element in this group: it gets the group's material, waste, correction and so on,
+        /// and takes the place of the volume that was typed in. One that is in another project is
+        /// copied, one from another group of the same project moves over.
+        /// </summary>
+        public void AddElement(CarboElement element)
+        {
+            if (isSelection == true)
+                throw new InvalidOperationException("This is a selection of elements, not a group of the project.");
+
+            List<CarboElement> current = Lines;
+            CarboProject project = Project;
+
+            if (current.Contains(element))
+                return;
+
+            List<CarboElement> typed = current.Where(e => e.IsTypedVolume).ToList();
+
+            if (project == null)
+            {
+                if (element.ownerList != null)
+                    element = element.CopyMe();
+
+                element.JoinGroupOf(current[0]);
+                current.RemoveAll(e => e.IsTypedVolume);
+                current.Add(element);
+                return;
+            }
+
+            project.AddElementToGroup(element, current[0]);
+            project.getAllElements.RemoveLines(typed);
+        }
+
+        public void AddElements(IEnumerable<CarboElement> elements)
+        {
+            foreach (CarboElement element in elements.ToList())
+                AddElement(element);
+        }
+
+        private T First<T>(Func<CarboElement, T> value)
+        {
+            return value(Lines[0]);
+        }
+
+        /// <summary>The text all elements share, or Varies.</summary>
+        private string Shared(Func<CarboElement, string> value)
+        {
+            List<CarboElement> all = Lines;
+            string first = value(all[0]) ?? "";
+
+            for (int i = 1; i < all.Count; i++)
+            {
+                if ((value(all[i]) ?? "") != first)
+                    return Varies;
+            }
+
+            return first;
+        }
+
+        private void SetAll(Action<CarboElement> set)
+        {
+            foreach (CarboElement element in Lines.ToList())
+                set(element);
+        }
+
+        // ---- What it is called ----
+
+        public int Id
+        {
+            get { return First(e => e.GroupId); }
+            set { SetAll(e => e.GroupId = value); }
+        }
+
+        public string Category
+        {
+            get { return Shared(e => e.GroupCategory); }
+            set
+            {
+                SetAll(e =>
+                {
+                    e.GroupCategory = value;
+
+                    //A typed volume has no model to say anything else.
+                    if (e.IsTypedVolume)
+                        e.Category = value;
+                });
+            }
+        }
+
+        public string SubCategory
+        {
+            get { return Shared(e => e.GroupSubCategory); }
+            set { SetAll(e => e.GroupSubCategory = value); }
+        }
+
+        public string Description
+        {
+            get { return Shared(e => e.Description); }
+            set { SetAll(e => e.Description = value); }
+        }
+
+        public CarboGroupOrigin Origin
+        {
+            get { return First(e => e.Origin); }
+            set { SetAll(e => e.Origin = value); }
+        }
+
+        // ---- What the model says, read from the first element ----
+
+        public bool isExisting
+        {
+            get { return First(e => e.isExisting); }
+            set { SetAll(e => e.isExisting = value); }
+        }
+
+        public bool isDemolished
+        {
+            get { return First(e => e.isDemolished); }
+            set { SetAll(e => e.isDemolished = value); }
+        }
+
+        /// <summary>True when everything in the group is substructure.</summary>
+        public bool isSubstructure
+        {
+            get { return Lines.All(e => e.isSubstructure); }
+            set { SetAll(e => e.isSubstructure = value); }
+        }
+
+        public string additionalData
+        {
+            get { return First(e => e.AdditionalData); }
+            set { SetAll(e => e.AdditionalData = value); }
+        }
+
+        /// <summary>Reinforcement rate in kg/m³ given by the model, 0 for none.</summary>
+        public double RcDensity
+        {
+            get { return First(e => e.rcDensity); }
+            set { SetAll(e => e.rcDensity = value); }
+        }
+
+        // ---- Material ----
+
+        public CarboMaterial Material
+        {
+            get { return First(e => e.Material); }
+            set
+            {
+                SetAll(e =>
+                {
+                    e.Material = value;
+                    e.CarboMaterialName = value == null ? "" : value.Name;
+                    e.Grade = value == null ? "" : value.Grade;
+                });
+            }
+        }
+
+        public string MaterialName
+        {
+            get { return Shared(e => e.Material == null ? "" : e.Material.Name); }
+        }
+
+        public string Grade
+        {
+            get { return Shared(e => e.Material == null ? "" : e.Material.Grade); }
+        }
+
+        /// <summary>Changes the material and takes its waste factor with it.</summary>
+        internal void setMaterial(CarboMaterial material)
+        {
+            Material = material;
+            Waste = material.WasteFactor;
+        }
+
+        // ---- Settings ----
+
+        /// <summary>A volume correction, "*0.5" or "+5", worked out on the group's volume.</summary>
+        public string Correction
+        {
+            get { return Shared(e => e.Correction); }
+            set { SetAll(e => e.Correction = value); }
+        }
+
+        public string CorrectionDescription
+        {
+            get { return Shared(e => e.CorrectionDescription); }
+            set { SetAll(e => e.CorrectionDescription = value); }
+        }
+
+        /// <summary>Waste, in percent.</summary>
+        public double Waste
+        {
+            get { return First(e => e.Waste); }
+            set { SetAll(e => e.Waste = value); }
+        }
+
+        public string WasteDescription
+        {
+            get { return Shared(e => e.WasteDescription); }
+            set { SetAll(e => e.WasteDescription = value); }
+        }
+
+        /// <summary>Any additional embodied carbon, in kgCO₂e/kg.</summary>
+        public double Additional
+        {
+            get { return First(e => e.Additional); }
+            set { SetAll(e => e.Additional = value); }
+        }
+
+        public string AdditionalDescription
+        {
+            get { return Shared(e => e.AdditionalDescription); }
+            set { SetAll(e => e.AdditionalDescription = value); }
+        }
+
+        /// <summary>
+        /// The in use values. Every element has its own, so this hands out a copy: to change them,
+        /// change the copy and set it back.
+        /// </summary>
+        public CarboB1B7Properties inUseProperties
         {
             get
             {
-                double result = 0;
-                result = (Mass * Material.ECI_A1A3 * inUseProperties.B4);
+                CarboB1B7Properties result = First(e => e.inUseProperties);
+
+                if (result == null)
+                    return new CarboB1B7Properties();
+
+                result = result.Copy();
+                result.totalValue = Lines.Sum(e => e.inUseProperties == null ? 0 : e.inUseProperties.totalValue);
                 return result;
+            }
+            set { SetAll(e => e.inUseProperties = value == null ? new CarboB1B7Properties() : value.Copy()); }
+        }
 
-            }
-        }
-        public double getTotalA4
-        {
-            get
-            {
-                return (Mass * Material.ECI_A4 * inUseProperties.B4);
-            }
-        }
-        public double getTotalA5
-        {
-            get
-            {
-                return (Mass * Material.ECI_A5 * inUseProperties.B4);
-            }
-        }
-        public double getTotalB1B7
-        {
-            get
-            {
-                return (Mass * (Material.ECI_B1B5 + inUseProperties.totalECI) * inUseProperties.B4);
-            }
-        }
-        public double getTotalC1C4
-        {
-            get
-            {
-                return (Mass * Material.ECI_C1C4 * inUseProperties.B4);
-            }
-        }
-        public double getTotalD
-        {
-            get
-            {
-                return (Mass * Material.ECI_D * inUseProperties.B4);
-            }
-        }
-        public double getTotalSeq
-        {
-            get
-            {
-                return (Mass * Material.ECI_Seq * inUseProperties.B4);
-            }
-        }
-        public double getTotalMix
-        {
-            get
-            {
-                double materialAdded = Mass * Material.ECI_Mix * inUseProperties.B4;
-                double addedManual = Mass * this.Additional * inUseProperties.B4;
-                return (materialAdded + addedManual);
-            }
-        }
+        // ---- How the material was chosen ----
 
         /// <summary>
         /// How well the material on this group was matched at import, 0.000 to 1.000.
         /// 1 means it was never auto matched (a manual or generated group), so nothing to review.
         /// Persisted, so a weak mapping is still visible after a save and reload.
         /// </summary>
-        public double MatchConfidence { get; set; }
+        public double MatchConfidence
+        {
+            get { return First(e => e.MatchConfidence); }
+            set { SetAll(e => e.MatchConfidence = value); }
+        }
 
         /// <summary>
         /// Why the match needs a look, empty when it does not. Written by the importer from
         /// CarboMatchResult.Explanation, so the reason survives outside the Description text.
         /// </summary>
-        public string MatchNote { get; set; }
+        public string MatchNote
+        {
+            get { return Shared(e => e.MatchNote); }
+            set { SetAll(e => e.MatchNote = value); }
+        }
 
         /// <summary>
         /// Where the material on this group came from. Outranks MatchConfidence: see
         /// CarboMaterialSource and SetMaterialProvenance.
         /// </summary>
-        public CarboMaterialSource MaterialSource { get; set; }
+        public CarboMaterialSource MaterialSource
+        {
+            get { return First(e => e.MaterialSource); }
+            set { SetAll(e => e.MaterialSource = value); }
+        }
+
+        // ---- Totals ----
+
+        /// <summary>
+        /// The volume before corrections and waste. It can only be set on a volume that was typed
+        /// in: one that comes from elements is not the user's to change, and setting it does nothing.
+        /// </summary>
+        public double Volume
+        {
+            get { return Sum(e => e.IsCounted ? e.Volume : 0); }
+            set
+            {
+                List<CarboElement> all = Lines;
+
+                if (all.Count != 1 || all[0].IsTypedVolume == false || all[0].Volume == value)
+                    return;
+
+                all[0].Volume = value;
+                all[0].FollowsParentVolume = false;
+            }
+        }
+
+        /// <summary>The volume with corrections, waste and uncertainty.</summary>
+        public double TotalVolume { get { return Sum(e => e.Volume_Total); } }
+
+        public double Mass { get { return Sum(e => e.Mass); } }
+
+        /// <summary>Total CO₂e, in tonnes.</summary>
+        public double EC { get { return Sum(e => e.EC) / 1000; } }
+
+        /// <summary>Total kgCO₂e per kg, without the in use carbon and the replacements.</summary>
+        public double ECI { get { return ByMass(e => e.ECI); } }
+
+        public double Density
+        {
+            get
+            {
+                List<CarboElement> all = Lines;
+                double first = DensityOf(all[0]);
+
+                if (all.All(e => DensityOf(e) == first))
+                    return first;
+
+                double volume = TotalVolume;
+                return volume == 0 ? 0 : Mass / volume;
+            }
+        }
+
+        private static double DensityOf(CarboElement element)
+        {
+            return element.Material == null ? 0 : element.Material.Density;
+        }
+
+        public double getVolumeECI { get { return Density * ECI; } }
+
+        /// <summary>Its share of the project's material carbon, set by the calculation.</summary>
+        public double PerCent { get; private set; }
+
+        /// <summary>
+        /// The phase totals in kgCO₂e, whether or not the project counts that phase.
+        /// </summary>
+        public double getTotalA1A3 { get { return PhaseTotal(e => e.Material.ECI_A1A3); } }
+        public double getTotalA4 { get { return PhaseTotal(e => e.Material.ECI_A4); } }
+        public double getTotalA5 { get { return PhaseTotal(e => e.Material.ECI_A5); } }
+        public double getTotalB1B7 { get { return PhaseTotal(e => (e.Material.ECI_B1B5 + e.inUseProperties.totalECI)); } }
+        public double getTotalC1C4 { get { return PhaseTotal(e => e.Material.ECI_C1C4); } }
+        public double getTotalD { get { return PhaseTotal(e => e.Material.ECI_D); } }
+        public double getTotalSeq { get { return PhaseTotal(e => e.Material.ECI_Seq); } }
+        public double getTotalMix { get { return PhaseTotal(e => (e.Material.ECI_Mix + e.Additional)); } }
+
+        private double PhaseTotal(Func<CarboElement, double> perKilogram)
+        {
+            return Sum(e => e.Mass == 0 || e.Material == null ? 0 : e.Mass * perKilogram(e) * e.inUseProperties.B4);
+        }
+
+        private double Sum(Func<CarboElement, double> value)
+        {
+            double result = 0;
+
+            foreach (CarboElement element in Lines)
+                result += value(element);
+
+            return result;
+        }
+
+        /// <summary>The value the elements share, or their average by mass when they differ.</summary>
+        private double ByMass(Func<CarboElement, double> value)
+        {
+            List<CarboElement> all = Lines;
+            double first = value(all[0]);
+
+            if (all.All(e => value(e) == first))
+                return first;
+
+            double mass = Mass;
+            return mass == 0 ? 0 : Sum(e => e.Mass * value(e)) / mass;
+        }
+
+        internal void SetPercentageOf(double eCTotal)
+        {
+            double ec = EC;
+            PerCent = ec > 0 ? Math.Round(ec / eCTotal * 100, 2) : 0;
+        }
+
+        /// <summary>
+        /// Works this group out by itself. In a project it uses the project's own switches; on its
+        /// own, in a dialog, every module counts and there is no uncertainty.
+        /// </summary>
+        public void CalculateTotals()
+        {
+            CarboProject project = Project;
+
+            if (project != null && isSelection == true)
+                project.CalculateGroupsOf(Lines);
+            else if (project != null)
+                project.CalculateElements(Lines);
+            else
+                CarboCalculation.Calculate(Lines, new CarboCalculationOptions(), null);
+        }
 
         /// <summary>
         /// True when the material on this group was auto matched and the matcher was not
@@ -289,47 +635,6 @@ namespace CarboLifeAPI.Data
             return string.IsNullOrEmpty(baseText) ? note : baseText + " " + note;
         }
 
-        public double RcDensity { get; set; }
-
-        /// <summary>
-        /// Where this group came from, so the generated groups can be told apart from the ones
-        /// holding real elements. Groups read from a file written before this property existed
-        /// arrive as Other and are repaired from the two legacy flags below by
-        /// UpgradeOriginFromLegacyFlags, called on load.
-        /// </summary>
-        public CarboGroupOrigin Origin { get; set; }
-
-        /// <summary>
-        /// What the legacy flags said in the file that was read, used by
-        /// UpgradeOriginFromLegacyFlags and nothing else.
-        /// </summary>
-        private bool legacyReinforcementFlag;
-        private bool legacyConnectionFlag;
-
-        /// <summary>
-        /// Superseded by Origin, kept so files written here stay readable by versions that predate
-        /// it. The getter reports Origin, the setter only remembers what an older file said.
-        /// </summary>
-        public bool isAutoReinforcementGroup
-        {
-            get { return Origin == CarboGroupOrigin.Reinforcement; }
-            set { legacyReinforcementFlag = value; }
-        }
-
-        /// <summary>
-        /// Superseded by Origin, which also says whether it is a steel or a timber allowance.
-        /// Kept for the same reason as isAutoReinforcementGroup.
-        /// </summary>
-        public bool isAutoConnectionGroup
-        {
-            get
-            {
-                return Origin == CarboGroupOrigin.SteelConnection
-                    || Origin == CarboGroupOrigin.TimberConnection;
-            }
-            set { legacyConnectionFlag = value; }
-        }
-
         /// <summary>
         /// True for any group the app generated itself. Those are rebuilt from the settings on
         /// every run, so they must not be pruned or reinforced like a group holding real elements.
@@ -341,224 +646,10 @@ namespace CarboLifeAPI.Data
                 || Origin == CarboGroupOrigin.TimberConnection;
         }
 
-        /// <summary>
-        /// Recovers Origin for a group read from a file written before it existed. Such a group
-        /// carries only the two legacy flags, and those cannot tell a steel allowance from a timber
-        /// one, so the category the generator wrote is used to split them.
-        /// </summary>
-        internal void UpgradeOriginFromLegacyFlags()
-        {
-            //Anything other than Other came from the file itself and is already right.
-            if (Origin != CarboGroupOrigin.Other)
-                return;
-
-            if (legacyReinforcementFlag == true)
-            {
-                Origin = CarboGroupOrigin.Reinforcement;
-            }
-            else if (legacyConnectionFlag == true)
-            {
-                if (Category == "Timber Connections")
-                    Origin = CarboGroupOrigin.TimberConnection;
-                else
-                    Origin = CarboGroupOrigin.SteelConnection;
-            }
-        }
-
-        public CarboGroup()
-        {
-            Id = -999;
-            MaterialName = "";
-            Category = "";
-            SubCategory = "";
-            Description = "";
-
-            Volume = 0;
-            Density = 0;
-            Mass = 0;
-            Grade = "";
-
-            ECI = 0;
-            EC = 0;
-
-            //Correction Formula
-            Correction = "";
-            CorrectionDescription = "";
-            //Waste
-            Waste = 0;
-            WasteDescription = "";
-            //Additional
-            Additional = 0;
-            AdditionalDescription = "";
-            //Life
-            inUseProperties = new CarboB1B7Properties();
-
-            PerCent = 0;
-            Material = new CarboMaterial();
-            AllElements = new List<CarboElement>();
-
-            isDemolished = false;
-            isSubstructure = false;
-            isExisting = false;
-
-            //Other, not Manual: this constructor also serves the deserialiser and Copy(),
-            //which both set the real origin afterwards.
-            Origin = CarboGroupOrigin.Other;
-
-            RcDensity = 0;
-
-            //Nothing was auto matched until the importer says so, and a group read from a file
-            //written before these existed reads back the same way: no review needed.
-            MatchConfidence = 1;
-            MaterialSource = CarboMaterialSource.AutoMatched;
-            MatchNote = "";
-        }
-        internal void RefreshValuesFromElements()
-        {
-            //Reset Material Values;
-
-            Density = 0;
-            Mass = 0;
-            ECI = 0;
-            EC = 0;
-            Volume = 0;
-            PerCent = 0;
-
-            //Get total Volumes;
-            if (AllElements.Count > 0)
-            {
-                foreach (CarboElement ce in AllElements)
-                {
-                    //MaterialName = ce.MaterialName;
-                    //Category = ce.Category;
-
-                    Volume += ce.Volume;
-
-                    //EE = 0;
-                    EC = 0;
-                }
-            }
-
-            //Set Material Properties
-            MaterialName = Material.Name;
-            Density = Material.Density;
-            //EEI = Material.EEI;
-            ECI = Material.ECI;
-
-            Mass = Material.Density * Volume;
-
-        }
-        public CarboGroup(int id, string materialName, string category, string description, double volume, double density, double mass, double eei, double eci, double ee, double ec, string grade)
-        {
-            Id = id;
-            MaterialName = materialName;
-            Category = category;
-            Description = description; 
-
-            Volume = volume;
-            Density = density;
-            Mass = mass;
-            Grade = grade;
-
-            //EEI = eei;
-            ECI = eci;
-            //EE = ee;
-            EC = ec;
-
-            //Correction Formula
-            Correction = "";
-            CorrectionDescription = "";
-            //Waste
-            Waste = 0;
-            WasteDescription = "";
-            //Additional
-            Additional = 0;
-            AdditionalDescription = "";
-            
-            //Life / In use
-            inUseProperties = new CarboB1B7Properties();
-
-
-            PerCent = 0;
-
-            Material = new CarboMaterial();
-            AllElements = new List<CarboElement>();
-            Origin = CarboGroupOrigin.Other;
-        }
-        internal void setMaterial(CarboMaterial material)
-        {
-            this.MaterialName = material.Name;
-            this.Material = material;
-            this.Density = material.Density;
-            this.Waste = material.WasteFactor;
-            this.Grade = material.Grade;
-
-            CalculateTotals();
-        }
-        public CarboGroup(CarboElement carboElement)
-        {
-            Id = -999;
-            MaterialName = carboElement.MaterialName;
-            Category = carboElement.Category;
-            SubCategory = carboElement.SubCategory;
-
-            Volume = carboElement.Volume;
-            Density = carboElement.Density;
-            Mass = 0;
-            Grade = carboElement.Grade;
-
-            Description = "New Group";
-
-            //EEI = 0;
-            ECI = 0;
-            //EE = 0;
-            EC = 0;
-
-            //Correction Formula
-            Correction = carboElement.Correction;
-            CorrectionDescription = "";
-            //Waste
-            Waste = 0;
-            WasteDescription = "";
-            //Additional
-            Additional = 0;
-            AdditionalDescription = "";
-            
-            //Life / in use
-            inUseProperties = new CarboB1B7Properties();
-
-            PerCent = 0;
-
-            //get the material
-
-            Material = new CarboMaterial();
-            //Material = carboElement.Material; removed from CarboElement
-
-            AllElements = new List<CarboElement>();
-
-            AllElements.Add(carboElement);
-
-            isExisting = carboElement.isExisting;
-            isDemolished = carboElement.isDemolished;
-            isSubstructure = carboElement.isSubstructure;
-            additionalData = carboElement.AdditionalData;
-
-            //Carried over like the four above it. getRCGroup reads RcDensity to decide whether a
-            //group states its own reinforcement rate or falls back to the rcQuantityMap keyed on
-            //category, but nothing ever put an element's rate onto its group, so that branch
-            //could not fire and a rate set per element was silently dropped. The grouping key in
-            //CarboElementImporter already compares RcDensity, so elements reinforced at different
-            //rates land in separate groups, which is what makes the per element rate meaningful.
-            RcDensity = carboElement.rcDensity;
-
-            VolumeLink = "";
-
-            //A group built around an element always comes from an import.
-            Origin = CarboGroupOrigin.Import;
-
-
-        }
-        internal void getDescription(CarboGroupSettings importSettings)
+        /// <summary>Writes the description of an imported group.</summary>
+        /// <param name="importSettings">What the groups are made by</param>
+        /// <param name="importedGrade">The grade in the model. Grade is the one of the matched material.</param>
+        internal void getDescription(CarboGroupSettings importSettings, string importedGrade)
         {
             string description = "";
 
@@ -586,9 +677,9 @@ namespace CarboLifeAPI.Data
                 description += additionalData;
             }
 
-            if (importSettings.IncludeGradeParameter == true && Grade != "")
+            if (importSettings.IncludeGradeParameter == true && importedGrade != "")
             {
-                description += " Grade: " + Grade;
+                description += " Grade: " + importedGrade;
             }
 
             if (importSettings.IncludeCorrectionParameter == true && Correction != "")
@@ -606,358 +697,44 @@ namespace CarboLifeAPI.Data
 
         }
 
-        /*
-        [Obsolete]
-        
-        private string GetDescription(CarboElement carboElement)
-        {
-            string result = "";
-            string prefix = "";
-            string suffix = "";
-
-            if (carboElement.isExisting == true && carboElement.isDemolished == true)
-                prefix = "Existing & Demolished ";
-
-            if (carboElement.isExisting == true && carboElement.isDemolished == false)
-                prefix = "Existing ";
-
-//            if (carboElement.isSubstructure == true)
-//               suffix = " (Substructure)";
-
-            result = prefix + carboElement.Category + suffix;
-
-            return result;
-        }
-        */
-        internal void SetPercentageOf(double eCTotal)
-        {
-            if (EC > 0)
-            {
-                PerCent = (EC / eCTotal) * 100;
-                PerCent = Math.Round(PerCent, 2);
-            }
-            else
-            {
-                PerCent = 0;
-            }
-        }
         /// <summary>
-        /// The result of evaluating the correction expression, or the uncorrected volume when
-        /// that result is not a usable number.
-        ///
-        /// A correction is free text that reaches StringToFormula, and a division by zero there
-        /// returns Infinity rather than throwing - the reinforcement generator builds
-        /// "*(172/0)" whenever the reinforcement material has no density, and 108 of the 605
-        /// Okobaudat rows have exactly that. Infinity then flowed into TotalVolume, Mass, EC and
-        /// on into the project total, silently, with nothing on screen to say why every number
-        /// had become infinite. Falling back to the uncorrected volume keeps the group wrong in
-        /// a bounded, visible way instead.
+        /// This group and copies of its elements, standing on its own.
         /// </summary>
-        private static double SafeCorrectedVolume(double evaluated, double fallback)
-        {
-            if (double.IsNaN(evaluated) || double.IsInfinity(evaluated))
-                return fallback;
-
-            return evaluated;
-        }
-
-        public void CalculateTotals(bool cA13 = true, bool cA4 = true, bool cA5 = true, bool cB = true, bool cC = true, bool cD = true, bool cSeq = true, bool cAdd = true, bool calcSubstructrue = true, double uncertFact = 0)
-        {
-            //Recalculate The materials
-            Material.CalculateTotals();
-            //Clear Values
-            MaterialName = Material.Name;
-            //EEI = Material.EEI;
-            double totalECI = 0;
-
-            double uncertaintyFactor = 1 + uncertFact;
-
-            if (uncertaintyFactor < 1)
-                uncertaintyFactor = 1;
-
-            //Calculate the total ECI for each group, using only the parameters that are set
-            if (cA13 == true)
-                totalECI += Material.ECI_A1A3;
-            if (cA4 == true)
-                totalECI += Material.ECI_A4;
-            if (cA5 == true)
-                totalECI += Material.ECI_A5;
-            if (cB == true)
-                totalECI += Material.ECI_B1B5;
-            if (cC == true)
-                totalECI += Material.ECI_C1C4;
-            if (cD == true)
-                totalECI += Material.ECI_D;
-            if (cSeq == true)
-                totalECI += Material.ECI_Seq;
-            //The group's own Additional sits under the same switch as the material Mix: both go
-            //into the "Additional" phase (getTotalMix), so counting it with the switch off put
-            //carbon in the total that no phase showed.
-            if (cAdd == true)
-                totalECI += Material.ECI_Mix + Additional;
-
-            ECI = totalECI;
-
-            //Get the density from the material.
-            Density = Material.Density;
-               
-            //Recalculate All the Element's Volumes
-            if (AllElements != null)
-            {
-                if (AllElements.Count > 0)
-                {
-                    Volume = 0;
-                    foreach (CarboElement ce in AllElements)
-                    {
-                        //An element the calculation leaves out gets zero, not whatever it held
-                        //from the last pass it was counted in. See CarboElement.ClearTotals.
-                        if (ce.countsInCalculation(calcSubstructrue) == false)
-                        {
-                            ce.ClearTotals();
-                        }
-                        else
-                        {
-                            Volume += ce.Volume;
-
-                            //Calculate the Volume Totals;
-                            //Calculate the real volume based on a correction if required.
-                            double ElWasteFact = 1 + (Waste / 100);
-
-                            double elCorrected = ce.Volume;
-
-                            if (Utils.isValidExpression(Correction) == true)
-                            {
-                                string ElVolumeStr = ce.Volume.ToString(CultureInfo.InvariantCulture);
-                                StringToFormula stf = new StringToFormula();
-                                elCorrected = SafeCorrectedVolume(stf.Eval(ElVolumeStr + Correction), ce.Volume);
-                            }
-
-                            //B4 is deliberately NOT applied here, see the group volume below.
-                            //The uncertainty factor is, so the element volumes add up to the
-                            //group volume: without it every element sat 1/(1+uncert) below its
-                            //share of the group, which is what the heat map, the Revit
-                            //write-back and the per element exports all read.
-                            ce.Volume_Total = elCorrected * ElWasteFact * uncertaintyFactor;
-
-                            //Calculate last: it derives the element's mass and EC from Volume_Total,
-                            //so it has to run after the waste, correction and B4 factors are in.
-                            //Called before them it used the value left over from the previous
-                            //calculation, which left every element at zero on a fresh import and one
-                            //pass behind after any change to the group.
-                            ce.Calculate(Material);
-                        }
-                    }
-                }
-            }
-
-            //Round the volume;
-            //Volume = Math.Round(Volume, 3);
-
-            //Convert to Total Volume waste and conversion factors:
-
-            double wasteFact = 1 + (Waste / 100);
-
-            double corrected = Volume;
-
-            //Calculate the real volume based on a correction if required.
-            if (Utils.isValidExpression(Correction) == true)
-            {
-                string volumeStr = Volume.ToString(CultureInfo.InvariantCulture);
-                StringToFormula stf = new StringToFormula();
-                corrected = SafeCorrectedVolume(stf.Eval(volumeStr + Correction), Volume);
-            }
-
-            //B4, the replacement count, is deliberately NOT applied to the volume.
-            //TotalVolume and Mass describe the material standing in the building, which is what
-            //the volume and mass columns of every report and export mean. B4 belongs to the
-            //carbon, and it is applied once in the EC line below and once in each getTotalXX
-            //getter. Folding it in here as well made both of those B4 squared: a group with an
-            //element design life of 30 years in a 60 year building reported twice the carbon it
-            //should, four times instead of two.
-            TotalVolume = corrected * wasteFact * uncertaintyFactor;
-
-            //Use Correct ECi to write into Elements based on Chosen switches (A-D)
-            if (this.AllElements.Count > 0)
-            {
-                foreach(CarboElement el in  this.AllElements)
-                {
-                    el.ECI = this.ECI;
-                }
-            }
-
-
-            //Calculate corrected mass
-            Mass = TotalVolume * Density;
-            //EC = Total corrected Mass * EE;I
-
-            double inUseReplacementFactor = inUseProperties.B4;
-
-            //Get all the B1-B7 per group. Counted under the B switch, and in getTotalB1B7, for the
-            //same reason as Additional above.
-            double inuseECI = cB ? inUseProperties.totalECI : 0;
-            double ECB1B7 = Mass * inuseECI;
-            inUseProperties.totalValue = ECB1B7;
-
-            //The final calc:
-            EC = ((Mass * (ECI + inuseECI) * inUseReplacementFactor)) / 1000;
-
-        }
-        internal void TrucateElements()
-        {
-            if(AllElements.Count > 0)
-            {
-                this.Description += " Removed: " + this.AllElements[0].Name;
-                AllElements.Clear();
-            }
-        }
         public CarboGroup Copy()
         {
-            CarboGroup result = new CarboGroup();
-
-            result.Category = this.Category;
-            result.SubCategory = this.SubCategory;
-
-            result.Material = this.Material;
-            result.MaterialName = this.MaterialName;
-
-            result.AllElements = new List<CarboElement>();
-            foreach( CarboElement element in this.AllElements )
-            {
-                result.AllElements.Add((CarboElement)element.Clone());
-            }
-
-            result.Volume = this.Volume;
-            result.TotalVolume = this.TotalVolume;
-            result.Additional = this.Additional;
-            result.Correction = this.Correction;
-            result.Density = this.Density;
-            result.Description = this.Description;
-            result.EC = this.EC;
-            result.ECI = this.ECI;
-            result.Id = this.Id;
-            result.Mass = this.Mass;
-            result.Grade = this.Grade;
-            result.VolumeLink = this.VolumeLink;
-
-            //Correction Formula
-            result.Correction = this.Correction;
-            result.CorrectionDescription = this.CorrectionDescription;
-            //Waste
-            result.Waste = this.Waste;
-            result.WasteDescription = this.WasteDescription;
-            //Additional
-            result.Additional = this.Additional;
-            result.AdditionalDescription = this.AdditionalDescription;
-            //B4
-            result.inUseProperties = this.inUseProperties.Copy();
-
-            result.isDemolished = this.isDemolished;
-            result.isExisting = this.isExisting;
-            result.additionalData = this.additionalData;
-            result.isSubstructure = this.isSubstructure;
-
-            result.PerCent = this.PerCent;
-
-            result.Origin = this.Origin;
-            result.MatchConfidence = this.MatchConfidence;
-            result.MaterialSource = this.MaterialSource;
-            result.MatchNote = this.MatchNote;
-            result.Grade = this.Grade;
-            result.VolumeLink = this.VolumeLink;
-            result.RcDensity = this.RcDensity;
+            CarboGroup result = new CarboGroup(null, Lines.Select(e => e.CopyMe()).ToList(), false);
+            result.PerCent = PerCent;
             return result;
-
         }
 
         /// <summary>
-        /// Clones Without Elements
+        /// The same group without its elements: one typed volume of the same size, with the same
+        /// settings, standing on its own.
         /// </summary>
-        /// <returns>Clone Without Elements</returns>
         public object Clone()
         {
-            return new CarboGroup
-
-            {
-                Category = this.Category,
-                SubCategory = this.SubCategory,
-
-                Material = this.Material,
-                MaterialName = this.MaterialName,
-
-                Volume = this.Volume,
-                TotalVolume = this.TotalVolume,
-                Correction = this.Correction,
-                Density = this.Density,
-                Description = this.Description,
-                EC = this.EC,
-                ECI = this.ECI,
-                Id = this.Id,
-                Mass = this.Mass,
-                Grade = this.Grade,
-                VolumeLink = this.VolumeLink,
-
-                AllElements = new List<CarboElement>(),
-
-                //Correction Formula
-                CorrectionDescription = this.CorrectionDescription,
-                //Waste
-                Waste = this.Waste,
-                WasteDescription = this.WasteDescription,
-                //Additional
-                Additional = this.Additional,
-                AdditionalDescription = this.AdditionalDescription,
-                //B4. Its own copy: shared, the two halves of a split group changed life together.
-                inUseProperties = this.inUseProperties?.Copy(),
-
-                isDemolished = this.isDemolished,
-                isExisting = this.isExisting,
-                additionalData = this.additionalData,
-                isSubstructure = this.isSubstructure,
-
-                PerCent = this.PerCent,
-
-                Origin = this.Origin,
-                MatchConfidence = this.MatchConfidence,
-                MaterialSource = this.MaterialSource,
-                MatchNote = this.MatchNote,
-                RcDensity = this.RcDensity
-        };
-
+            CarboGroup result = new CarboGroup(null, new List<CarboElement> { ToTypedVolume() }, false);
+            result.CalculateTotals();
+            result.PerCent = PerCent;
+            return result;
         }
 
-        [Obsolete("this should be embedded into a copy method.")]
-        internal void copyValues(CarboGroup carboGroup)
+        /// <summary>One typed volume that stands in for all the elements of this group.</summary>
+        internal CarboElement ToTypedVolume()
         {
-            Category = carboGroup.Category;
-            SubCategory = carboGroup.SubCategory;
+            CarboElement first = Lines[0];
+            CarboElement typed = NewTypedVolume();
 
-            Material = carboGroup.Material;
-            MaterialName = carboGroup.MaterialName;
+            typed.JoinGroupOf(first);
+            typed.Category = first.GroupCategory;
+            typed.Volume = Volume;
+            typed.isExisting = first.isExisting;
+            typed.isDemolished = first.isDemolished;
+            typed.isSubstructure = isSubstructure;
+            typed.AdditionalData = first.AdditionalData;
+            typed.rcDensity = first.rcDensity;
 
-            AllElements = carboGroup.AllElements ;
-
-            Volume = carboGroup.Volume;
-            TotalVolume = carboGroup.TotalVolume;
-            Additional = carboGroup.Additional;
-            Correction = carboGroup.Correction;
-            Density = carboGroup.Density;
-            Description = carboGroup.Description;
-            EC = carboGroup.EC;
-            ECI = carboGroup.ECI;
-            Id = carboGroup.Id;
-            Mass = carboGroup.Mass;
-
-            isDemolished = carboGroup.isDemolished;
-            isSubstructure = carboGroup.isSubstructure;
-
-            PerCent = carboGroup.PerCent;
-            Origin = carboGroup.Origin;
-            MatchConfidence = carboGroup.MatchConfidence;
-            MaterialSource = carboGroup.MaterialSource;
-            MatchNote = carboGroup.MatchNote;
-            RcDensity = carboGroup.RcDensity;
-
+            return typed;
         }
-
     }
 }

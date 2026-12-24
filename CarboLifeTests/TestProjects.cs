@@ -52,7 +52,7 @@ namespace CarboLifeTests
         public static CarboProject ThreeElementProject()
         {
             CarboProject project = new CarboProject();
-            project.getGroupList.Clear();
+            project.DeleteAllGroups();
 
             project.calculateA0 = false;
             project.calculateA13 = true;
@@ -75,16 +75,15 @@ namespace CarboLifeTests
 
             CarboGroup group = new CarboGroup();
             group.Material = Material();
-            group.MaterialName = group.Material.Name;
             group.Category = "Test";
             group.Waste = 0;
             group.Correction = "";
-            group.AllElements = new List<CarboElement>
+            group.AddElements(new List<CarboElement>
             {
                 Element(1, 1),
                 Element(2, 1),
                 Element(3, 1),
-            };
+            });
 
             project.AddGroup(group);
 

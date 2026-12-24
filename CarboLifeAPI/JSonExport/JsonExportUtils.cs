@@ -613,7 +613,7 @@ namespace CarboLifeAPI
             if (scope.Count > 0)
                 info.BuildingModelScope = scope;
 
-            CarboGroup totals = carboProject.getTotalsGroup();
+            CarboTotals totals = carboProject.getTotalsGroup();
             if (totals != null && totals.Mass > 0)
             {
                 info.BuildingMass = new ValueUnit();
@@ -1059,7 +1059,6 @@ namespace CarboLifeAPI
             //One material per EPD, shared between the products that reference it.
             Dictionary<string, CarboMaterial> materials = new Dictionary<string, CarboMaterial>();
             int nextMaterialId = 900000;
-            int nextGroupId = 1;
 
             List<CarboGroup> groups = new List<CarboGroup>();
 
@@ -1164,7 +1163,6 @@ namespace CarboLifeAPI
 
                 CarboGroup group = new CarboGroup();
 
-                group.Id = nextGroupId++;
                 group.Category = string.IsNullOrWhiteSpace(assembly.Comment) ? assembly.Name : assembly.Comment;
                 group.SubCategory = "";
                 group.Description = assembly.Name;
@@ -1178,10 +1176,7 @@ namespace CarboLifeAPI
                 //it applied, so adding the default on top would inflate it a second time.
                 group.Waste = 0;
 
-                foreach (CarboElement element in elements)
-                    group.AllElements.Add(element);
-
-                group.Volume = elements.Sum(x => x.Volume);
+                group.AddElements(elements);
 
                 groups.Add(group);
                 report.AssembliesRead++;
