@@ -58,7 +58,6 @@ namespace CarboLifeRevit
                     if (projectToUpdate == null)
                         return Result.Cancelled;
 
-                    projectToUpdate.Audit();
                     projectToUpdate.CalculateProject();
 
                     projectToOpen = projectToUpdate;

@@ -24,7 +24,7 @@ namespace CarboLifeTests
         private static CarboProject Model(params CarboElement[] elements)
         {
             CarboProject model = new CarboProject();
-            model.getGroupList.Clear();
+            model.DeleteAllGroups();
 
             foreach (CarboElement element in elements)
                 model.AddElement(element);
@@ -36,7 +36,7 @@ namespace CarboLifeTests
         private static CarboProject Imported(params CarboElement[] elements)
         {
             CarboProject project = TestProjects.ThreeElementProject();
-            project.getGroupList.Clear();
+            project.DeleteAllGroups();
             project.RevitImportSettings.IncludeCorrectionParameter = true;
             project.RevitImportSettings.IncludeSubStructure = true;
             project.RevitImportSettings.mapReinforcement = false;
@@ -154,6 +154,11 @@ namespace CarboLifeTests
             return project.getGroupList.Single(g => g.Origin == CarboGroupOrigin.Reinforcement);
         }
 
+        private static CarboGroup ReinforcementOf(CarboProject project, long id)
+        {
+            return project.getGroupList.Single(g => g.Origin == CarboGroupOrigin.Reinforcement && g.AllElements.Any(e => e.Id == id));
+        }
+
         private static CarboProject Reinforced(params CarboElement[] elements)
         {
             CarboProject project = Imported(elements);
@@ -235,15 +240,13 @@ namespace CarboLifeTests
         public void Each_reinforcement_group_is_followed_by_its_own_moved_concrete()
         {
             CarboProject project = Reinforced(ModelElement(1, 10), ModelElement(2, 10, "*0.9"));
-            CarboGroup second = project.getGroupList.Single(g => g.Origin == CarboGroupOrigin.Reinforcement
-                && g.VolumeLink == GroupOf(project, 2).Id.ToString());
+            CarboGroup second = ReinforcementOf(project, 2);
             second.Material = TestProjects.Material("Recycled bar");
             project.CalculateProject();
 
             Update(project, ModelElement(1, 10), ModelElement(2, 10, "*0.8"));
 
-            CarboGroup after = project.getGroupList.Single(g => g.Origin == CarboGroupOrigin.Reinforcement
-                && g.VolumeLink == GroupOf(project, 2).Id.ToString());
+            CarboGroup after = ReinforcementOf(project, 2);
             Assert.Equal("Recycled bar", after.MaterialName);
         }
 
@@ -251,9 +254,8 @@ namespace CarboLifeTests
         public void A_deleted_reinforcement_group_does_not_come_back_with_a_moved_element()
         {
             CarboProject project = Reinforced(ModelElement(1, 10), ModelElement(2, 10, "*0.9"));
-            CarboGroup second = project.getGroupList.Single(g => g.Origin == CarboGroupOrigin.Reinforcement
-                && g.VolumeLink == GroupOf(project, 2).Id.ToString());
-            project.getGroupList.Remove(second);
+            CarboGroup second = ReinforcementOf(project, 2);
+            project.DeleteGroup(second);
 
             Update(project, ModelElement(1, 10), ModelElement(2, 10, "*0.8"));
 

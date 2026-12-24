@@ -380,7 +380,6 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
                     }
                 
 
-                    carboLifeProject.Audit();
                     carboLifeProject.CalculateProject();
                     carboLifeProject.justSaved = false;
 
@@ -447,7 +446,6 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
 
                         carboLifeProject = opened;
 
-                        carboLifeProject.Audit();
                         carboLifeProject.CalculateProject();
 
                         tab_Main.Visibility = Visibility.Hidden;
@@ -954,7 +952,6 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
                     //Added, not replaced by id: a concrete row and its "Reinforcement of" row share
                     //one id, and replacing turned the slab into its own volume of steel.
                     carboLifeProject.DeleteAllGroups();
-                    carboLifeProject.getAllElements.Clear();
 
                     foreach (CarboElement ce in elements)
                     {
@@ -1089,7 +1086,6 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
                 {
                     //As the csv import: replace the elements, add rather than merge by id.
                     carboLifeProject.DeleteAllGroups();
-                    carboLifeProject.getAllElements.Clear();
 
                     foreach (CarboElement ce in elements)
                         carboLifeProject.AddElement(ce);

@@ -365,8 +365,7 @@ namespace CarboLifeAPI
 
                 //Write Data:
 
-                ObservableCollection<CarboGroup> cglist = carboProject.getGroupList;
-                cglist = new ObservableCollection<CarboGroup>(cglist.OrderBy(i => i.MaterialName));
+                List<CarboGroup> cglist = carboProject.getGroupList.OrderBy(i => i.MaterialName).ToList();
 
                 string material = "";
 
@@ -455,8 +454,7 @@ namespace CarboLifeAPI
 
                 html += "</TR>" + System.Environment.NewLine;
 
-                ObservableCollection<CarboGroup> cglist = carboProject.getGroupList;
-                cglist = new ObservableCollection<CarboGroup>(cglist.OrderBy(i => i.MaterialName));
+                List<CarboGroup> cglist = carboProject.getGroupList.OrderBy(i => i.MaterialName).ToList();
 
                 string material = "";
 
@@ -585,8 +583,7 @@ namespace CarboLifeAPI
 
                 //Write Data:
 
-                ObservableCollection<CarboGroup> cglist = carboProject.getGroupList;
-                cglist = new ObservableCollection<CarboGroup>(cglist.OrderBy(i => i.MaterialName));
+                List<CarboGroup> cglist = carboProject.getGroupList.OrderBy(i => i.MaterialName).ToList();
 
                 string material = "";
 

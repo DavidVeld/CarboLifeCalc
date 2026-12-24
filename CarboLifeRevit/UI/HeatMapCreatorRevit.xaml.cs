@@ -247,7 +247,6 @@ namespace CarboLifeRevit
                     if (projectToUpdate == null)
                         return;
 
-                    projectToUpdate.Audit();
                     projectToUpdate.CalculateProject();
 
                     carboProject = projectToUpdate;
@@ -289,7 +288,6 @@ namespace CarboLifeRevit
 
                     carboProject = CarboApp.carboLifeProject;
 
-                    carboProject.Audit();
                     carboProject.CalculateProject();
                     this.Visibility = Visibility.Visible;
                 }

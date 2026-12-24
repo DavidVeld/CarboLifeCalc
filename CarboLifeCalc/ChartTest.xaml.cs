@@ -48,7 +48,6 @@ namespace CarboLifeCalc
                     CarboProject buffer = new CarboProject();
                     projectToUpdate = buffer.DeSerializeXML(projectPath);
 
-                    projectToUpdate.Audit();
                     projectToUpdate.CalculateProject();
 
                     carboProject = projectToUpdate;

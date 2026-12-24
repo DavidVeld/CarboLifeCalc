@@ -3,10 +3,19 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using System.Windows.Controls;
+using System.Xml.Serialization;
 
 namespace CarboLifeAPI.Data
 {
+    /// <summary>
+    /// One quantity of one material, with everything the calculation needs to know about it. The
+    /// project is a list of these and nothing else: a CarboGroup is only a way of looking at the
+    /// ones that share a GroupId.
+    ///
+    /// Three kinds, told apart by IsTypedVolume and Origin: an element from the model, a volume
+    /// typed in by the user with no element behind it, and a generated reinforcement or connection
+    /// allowance, which names the element it belongs to in ParentLineId.
+    /// </summary>
     [Serializable]
     public class CarboElement : ICloneable
     {
@@ -63,7 +72,119 @@ namespace CarboLifeAPI.Data
         public string ImportedCorrection { get; set; }
         public string ImportedGrade { get; set; }
 
-        //public CarboMaterial Material {get;set; }
+        /// <summary>
+        /// Identifies this record within its project. Id cannot: a layered wall gives several
+        /// records with the same Revit id, and each reinforcement allowance repeats its parent's.
+        /// Given out by CarboElementList, so it is unique and is never typed in.
+        /// </summary>
+        public int LineId { get; set; }
+
+        /// <summary>
+        /// Which row of the calculation grid this element is shown in, 0 when it has not been
+        /// grouped yet. Only a label: see CarboGroup.
+        /// </summary>
+        public int GroupId
+        {
+            get { return groupId; }
+            set
+            {
+                if (groupId == value)
+                    return;
+
+                groupId = value;
+
+                if (ownerList != null)
+                    ownerList.MarkGroupsStale();
+            }
+        }
+        private int groupId;
+
+        /// <summary>
+        /// The category and subcategory it is reported under. Category and SubCategory are what the
+        /// model said, these start the same and are the ones the user can type over.
+        /// </summary>
+        public string GroupCategory { get; set; }
+        public string GroupSubCategory { get; set; }
+        public string Description { get; set; }
+
+        /// <summary>
+        /// What it is made of. Shared by every element on the same material and written to the file
+        /// once, in CarboProject.UsedMaterials, with MaterialRef saying which one.
+        /// </summary>
+        [XmlIgnore]
+        public CarboMaterial Material { get; set; }
+
+        /// <summary>Position in CarboProject.UsedMaterials from 1, only meaningful in a file.</summary>
+        public int MaterialRef { get; set; }
+
+        public string CorrectionDescription { get; set; }
+
+        /// <summary>Waste, in percent.</summary>
+        public double Waste { get; set; }
+        public string WasteDescription { get; set; }
+
+        /// <summary>Extra carbon in kgCO₂e/kg, on top of the material's own.</summary>
+        public double Additional { get; set; }
+        public string AdditionalDescription { get; set; }
+
+        /// <summary>In use carbon and the replacement count. Every element has its own.</summary>
+        public CarboB1B7Properties inUseProperties { get; set; }
+
+        /// <summary>See CarboGroup.MatchConfidence, MatchNote and MaterialSource.</summary>
+        public double MatchConfidence { get; set; }
+        public string MatchNote { get; set; }
+        public CarboMaterialSource MaterialSource { get; set; }
+
+        public CarboGroupOrigin Origin { get; set; }
+
+        /// <summary>
+        /// True for a volume typed in by the user, which has no element in the model behind it.
+        /// </summary>
+        public bool IsTypedVolume { get; set; }
+
+        /// <summary>
+        /// On a reinforcement or connection allowance, the LineId of the element it is for, 0 when
+        /// that is not known. The allowance is left out with that element, see parentLeftOut.
+        /// </summary>
+        public int ParentLineId { get; set; }
+
+        /// <summary>
+        /// On an allowance, that its volume is the volume of the element it is for. False only when
+        /// the two already differed in an older file, or when the user typed another volume.
+        /// </summary>
+        public bool FollowsParentVolume { get; set; }
+
+        //Written only when they say something. A project repeats these for every element.
+        public bool ShouldSerializeGroupSubCategory() { return string.IsNullOrEmpty(GroupSubCategory) == false; }
+        public bool ShouldSerializeCorrectionDescription() { return string.IsNullOrEmpty(CorrectionDescription) == false; }
+        public bool ShouldSerializeWasteDescription() { return string.IsNullOrEmpty(WasteDescription) == false; }
+        public bool ShouldSerializeAdditional() { return Additional != 0; }
+        public bool ShouldSerializeAdditionalDescription() { return string.IsNullOrEmpty(AdditionalDescription) == false; }
+        public bool ShouldSerializeMatchConfidence() { return MatchConfidence != 1; }
+        public bool ShouldSerializeMatchNote() { return string.IsNullOrEmpty(MatchNote) == false; }
+        public bool ShouldSerializeIsTypedVolume() { return IsTypedVolume; }
+        public bool ShouldSerializeParentLineId() { return ParentLineId != 0; }
+        public bool ShouldSerializeFollowsParentVolume() { return FollowsParentVolume == false; }
+
+        /// <summary>
+        /// Whether the last calculation counted this element. See countsInCalculation.
+        /// </summary>
+        [XmlIgnore]
+        public bool IsCounted { get; internal set; }
+
+        /// <summary>The list this element is in, null while it is on its own.</summary>
+        [NonSerialized]
+        internal CarboElementList ownerList;
+
+        /// <summary>
+        /// The properties set for a whole group at a time. They read the same on every element of
+        /// a group, so there is no point in offering them to split one by.
+        /// </summary>
+        public static readonly string[] GroupWideProperties =
+        {
+            "GroupCategory", "GroupSubCategory", "Description", "CorrectionDescription",
+            "WasteDescription", "AdditionalDescription", "MatchNote"
+        };
 
         [NonSerialized]
         ///This field is used when revit updates a model, improvements for multibuildps are required
@@ -116,6 +237,19 @@ namespace CarboLifeAPI.Data
             isUpdated = false;
             isSubstructure = false;
             includeInCalc = true;
+
+            GroupCategory = "";
+            GroupSubCategory = "";
+            Description = "";
+            Material = new CarboMaterial();
+            CorrectionDescription = "";
+            WasteDescription = "";
+            AdditionalDescription = "";
+            inUseProperties = new CarboB1B7Properties();
+            MatchConfidence = 1;
+            MatchNote = "";
+            FollowsParentVolume = true;
+            IsCounted = true;
         }
 
         
@@ -142,27 +276,13 @@ namespace CarboLifeAPI.Data
                 ImportedGrade = Grade ?? "";
         }
 
-        internal void Calculate(CarboMaterial material)
-        {
-            if(material != null)
-            {
-                ///This calculation can be made;
-                ECI = material.ECI;
-                EC = material.ECI * (material.Density * Volume_Total);
-                Mass = material.Density * Volume_Total;
-                Density = material.Density;
-                Grade = material.Grade;
-            }
-
-        }
-
         /// <summary>
         /// True when this element's carbon is part of the project total: it is ticked into the
         /// calculation, it is not substructure while substructure is switched off, and it is not
         /// the allowance of an element that is left out.
         ///
-        /// The one definition of "counted". CarboGroup.CalculateTotals decides the group volume
-        /// with it and the heat map decides what to colour with it; when the two were written
+        /// The one definition of "counted". CarboCalculation decides the totals with it and the
+        /// heat map decides what to colour with it; when the two were written
         /// separately the heat map coloured elements the total had left out.
         /// </summary>
         public bool countsInCalculation(bool calculateSubStructure)
@@ -170,7 +290,8 @@ namespace CarboLifeAPI.Data
             if (includeInCalc == false || parentLeftOut == true)
                 return false;
 
-            if (isSubstructure == true && calculateSubStructure == false)
+            //A typed volume has always been counted, whatever the substructure switch says.
+            if (isSubstructure == true && calculateSubStructure == false && IsTypedVolume == false)
                 return false;
 
             return true;
@@ -192,100 +313,53 @@ namespace CarboLifeAPI.Data
             EC = 0;
         }
 
+        /// <summary>
+        /// A copy that belongs to no project yet. It gets a LineId of its own when it is added to
+        /// one that already holds this element.
+        /// </summary>
         public CarboElement CopyMe()
         {
-            CarboElement clone = new CarboElement();
+            CarboElement clone = (CarboElement)MemberwiseClone();
 
-            clone.Id = this.Id;
-            clone.Name = this.Name;
-            //Imported Material Name
-            clone.MaterialName = this.MaterialName;
-            //Matched To Material Name
-            clone.CarboMaterialName = this.CarboMaterialName;
-            clone.MaterialCategoryName = this.MaterialCategoryName;
-
-            clone.Category = this.Category;
-            clone.SubCategory = this.SubCategory;
-            clone.Set = this.Set;
-            clone.AdditionalData = this.AdditionalData;
-            clone.Volume = this.Volume;
-            clone.Volume_Total = this.Volume_Total;
-
-            clone.Area = this.Area;
-
-            clone.Mass = this.Mass;
-            clone.Density = this.Density;
-            clone.Level = this.Level;
-            clone.LevelName = this.LevelName;
-            clone.Correction = this.Correction;
-            clone.Grade = this.Grade;
-            clone.rcDensity = this.rcDensity;
-            clone.GUID = this.GUID;
-            clone.ImportedCorrection = this.ImportedCorrection;
-            clone.ImportedGrade = this.ImportedGrade;
-
-            clone.ECI = this.ECI;
-            clone.EC = this.EC;
-            clone.ECI_Cumulative = this.ECI_Cumulative;
-            clone.EC_Cumulative = this.EC_Cumulative;
-            clone.Volume_Cumulative = this.Volume_Cumulative;
-
-            clone.isDemolished = this.isDemolished;
-            clone.isExisting = this.isExisting;
-            clone.isSubstructure = this.isSubstructure;
-            clone.includeInCalc = this.includeInCalc;
-            clone.parentLeftOut = this.parentLeftOut;
+            clone.ownerList = null;
+            clone.isUpdated = false;
+            clone.inUseProperties = inUseProperties == null ? null : inUseProperties.Copy();
 
             return clone;
         }
 
         public object Clone()
         {
-            CarboElement clone = new CarboElement();
+            return CopyMe();
+        }
 
-            clone.Id = this.Id;
-            clone.Name = this.Name;
-            //Imported Material Name
-            clone.MaterialName = this.MaterialName;
-            //Matched To Material Name
-            clone.CarboMaterialName = this.CarboMaterialName;
-            clone.MaterialCategoryName = this.MaterialCategoryName;
+        /// <summary>
+        /// Takes over everything that is set for a group as a whole from one of its elements, which
+        /// is what putting an element in a group means. What the model says about this element -
+        /// its volume, name, level, phase, whether it is ticked - stays its own.
+        /// </summary>
+        internal void JoinGroupOf(CarboElement member)
+        {
+            GroupId = member.GroupId;
+            GroupCategory = member.GroupCategory;
+            GroupSubCategory = member.GroupSubCategory;
+            Description = member.Description;
 
-            clone.Category = this.Category;
-            clone.SubCategory = this.SubCategory;
-            clone.Set = this.Set;
+            Material = member.Material;
+            CarboMaterialName = member.Material == null ? CarboMaterialName : member.Material.Name;
 
-            clone.AdditionalData = this.AdditionalData;
-            clone.Volume = this.Volume;
-            clone.Volume_Total = this.Volume_Total;
+            Correction = member.Correction;
+            CorrectionDescription = member.CorrectionDescription;
+            Waste = member.Waste;
+            WasteDescription = member.WasteDescription;
+            Additional = member.Additional;
+            AdditionalDescription = member.AdditionalDescription;
+            inUseProperties = member.inUseProperties == null ? new CarboB1B7Properties() : member.inUseProperties.Copy();
 
-            clone.Area = this.Area;
-
-            clone.Mass = this.Mass;
-            clone.Density = this.Density;
-            clone.Level = this.Level;
-            clone.LevelName = this.LevelName;
-            clone.Correction = this.Correction;
-            clone.Grade = this.Grade;
-            clone.rcDensity = this.rcDensity;
-            clone.GUID = this.GUID;
-            clone.ImportedCorrection = this.ImportedCorrection;
-            clone.ImportedGrade = this.ImportedGrade;
-
-            clone.isDemolished = this.isDemolished;
-            clone.isExisting = this.isExisting;
-            clone.isSubstructure = this.isSubstructure;
-
-            clone.ECI = this.ECI;
-            clone.EC = this.EC;
-            clone.ECI_Cumulative = this.ECI_Cumulative;
-            clone.EC_Cumulative = this.EC_Cumulative;
-            clone.Volume_Cumulative = this.Volume_Cumulative;
-
-            clone.includeInCalc = this.includeInCalc;
-            clone.parentLeftOut = this.parentLeftOut;
-
-            return clone;
+            MatchConfidence = member.MatchConfidence;
+            MatchNote = member.MatchNote;
+            MaterialSource = member.MaterialSource;
+            Origin = member.Origin;
         }
     }
 }

@@ -125,7 +125,7 @@ namespace CarboLifeAPI.Data
         public bool ECI_C1C4_Override { get; set; }
         public bool ECI_D_Override { get; set; }
         public bool ECI_Seq_Override { get; set; }
-        public string ECI_Mix_Info { get; set; }
+        public string ECI_Mix_Info { get; set; } = "";
 
         /// <summary>
         /// The name of the built in "nothing" material, present in every database whatever the

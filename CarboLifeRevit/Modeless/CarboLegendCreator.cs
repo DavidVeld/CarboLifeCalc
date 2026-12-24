@@ -421,8 +421,7 @@ namespace CarboLifeRevit
                 y = y - (5.5 / 304.8);
 
 
-                ObservableCollection<CarboGroup> cglist = project.getGroupList;
-                cglist = new ObservableCollection<CarboGroup>(cglist.OrderBy(i => i.MaterialName));
+                List<CarboGroup> cglist = project.getGroupList.OrderBy(i => i.MaterialName).ToList();
 
                 string material = "";
 
@@ -512,7 +511,7 @@ namespace CarboLifeRevit
                     }
                 }
 
-                CarboGroup totalGroup = project.getTotalsGroup();
+                CarboTotals totalGroup = project.getTotalsGroup();
                 if(totalGroup != null)
                 {
 

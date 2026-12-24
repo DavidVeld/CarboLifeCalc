@@ -31,7 +31,7 @@ namespace CarboLifeTests
             //0.0001 m³ used to abort the whole calculation.
             CarboLifeAPI.Data.CarboProject project = TestProjects.ThreeElementProject();
             project.getGroupList[0].Correction = "*2";
-            project.getGroupList[0].AllElements.Add(TestProjects.Element(4, 3.6e-5));
+            project.getGroupList[0].AddElement(TestProjects.Element(4, 3.6e-5));
 
             project.CalculateProject();
 

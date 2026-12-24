@@ -134,7 +134,6 @@ namespace CarboLifeUI.UI
                     if (projectToUpdate == null)
                         return;
 
-                    projectToUpdate.Audit();
                     projectToUpdate.CalculateProject();
 
                     carboProject = projectToUpdate;

@@ -104,7 +104,7 @@ namespace CarboLifeAPI
 
             //Calulate each item
             project.getPhaseTotals();
-            ObservableCollection<CarboGroup> groupList = project.getGroupList;
+            IReadOnlyList<CarboGroup> groupList = project.getGroupList;
 
             double totalECAcumulated = 0;
 

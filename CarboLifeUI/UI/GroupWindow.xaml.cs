@@ -32,13 +32,17 @@ namespace CarboLifeUI.UI
 
         public bool dialogOk;
 
-        public CarboGroup GrpPassed;
-        public CarboGroup GrpFiltered;
+        /// <summary>The elements that were found, which are to get a group of their own.</summary>
+        public IEnumerable<CarboElement> FoundElements
+        {
+            get { return filteredElementList; }
+        }
+
         public GroupWindow(CarboGroup groupToSplit)
         {
             dialogOk = false;
             carboGroup = groupToSplit;
-            elementList = carboGroup.AllElements;
+            elementList = carboGroup.AllElements.ToList();
             passedElementList = new ObservableCollection<CarboElement>();
             filteredElementList = new ObservableCollection<CarboElement>();
 
@@ -54,7 +58,8 @@ namespace CarboLifeUI.UI
             {
                 foreach (var prop in elementList[0].GetType().GetProperties())
                 {
-                    if(prop.PropertyType == typeof(string))
+                    //What is the same for a whole group cannot split it.
+                    if (prop.PropertyType == typeof(string) && CarboElement.GroupWideProperties.Contains(prop.Name) == false)
                     cbb_MainGroup.Items.Add(prop.Name);
                 }
             
@@ -87,25 +92,6 @@ namespace CarboLifeUI.UI
             }
 
             dialogOk = true;
-
-            GrpPassed = carboGroup.Clone() as CarboGroup;
-            GrpFiltered = carboGroup.Clone() as CarboGroup;
-
-            GrpPassed.AllElements.Clear();
-            GrpFiltered.AllElements.Clear();
-
-            foreach (CarboElement ce in passedElementList)
-            {
-                GrpPassed.AllElements.Add(ce);
-            }
-
-            foreach (CarboElement ce in filteredElementList)
-            {
-                GrpFiltered.AllElements.Add(ce);
-            }
-
-            GrpPassed.CalculateTotals();
-            GrpFiltered.CalculateTotals();
 
             this.Close();
         }

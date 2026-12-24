@@ -27,15 +27,14 @@ namespace CarboLifeTests
         {
             CarboGroup group = new CarboGroup();
             group.Material = material;
-            group.MaterialName = material.Name;
-            group.AllElements = elements.ToList();
+            group.AddElements(elements);
             return group;
         }
 
         private static CarboProject Project(params CarboGroup[] groups)
         {
             CarboProject project = TestProjects.ThreeElementProject();
-            project.getGroupList.Clear();
+            project.DeleteAllGroups();
             foreach (CarboGroup group in groups)
                 project.AddGroup(group);
             project.CalculateProject();
