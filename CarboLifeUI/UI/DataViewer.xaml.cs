@@ -94,7 +94,7 @@ namespace CarboLifeUI.UI
         {
             try
             {
-                //SortData owns ItemsSource now, and refreshData also fills in the TOTAL label,
+                //ShowRows owns ItemsSource, and refreshData also fills in the TOTAL label,
                 //which used to sit on its placeholder text until the first recalculation.
                 refreshData();
 
@@ -170,7 +170,8 @@ namespace CarboLifeUI.UI
 
             // Confirm deletion
             var confirm = MessageBox.Show(
-                $"Are you sure you want to delete {selectedGroups.Count} group(s)?",
+                $"Are you sure you want to delete {selectedGroups.Count} group(s)?" + (selectedGroups.Any(g => g.IsPart)
+                    ? " Of a group that is under several headings, only the selected part is deleted." : ""),
                 "Confirm Deletion",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
@@ -198,21 +199,27 @@ namespace CarboLifeUI.UI
         /// Recalculates the project and puts the result on screen.
         ///
         /// Anything that changes a group, a material or an element should call this rather than
-        /// SortData: a sort only reorders what is already there, so a handler that sorted without
+        /// refreshData: that only shows what is already there, so a handler that refreshed without
         /// recalculating left the grid looking updated while the numbers and the TOTAL label were
         /// still the previous ones. The placeholder on that label - "TOTAL: xxx tCO₂e (Recalculate
         /// to refresh)" - is what that used to feel like.
         /// </summary>
-        private void ApplyAndRefresh()
+        /// <param name="selection">The rows to select, null for the ones that are selected now</param>
+        private void ApplyAndRefresh(List<RowKey> selection = null)
         {
             if (CarboLifeProject == null)
                 return;
 
             CarboLifeProject.CalculateProject();
-            refreshData();
+            refreshData(selection);
         }
 
         public void refreshData()
+        {
+            refreshData(null);
+        }
+
+        private void refreshData(List<RowKey> selection)
         {
             if (CarboLifeProject == null)
                 return;
@@ -222,14 +229,16 @@ namespace CarboLifeUI.UI
 
             //Where the user was, so the grid stops jumping back to the top and losing the row
             //they were working on every time a value changes.
-            List<int> selectedIds = GetSelectedGroupIds();
+            if (selection == null)
+                selection = GetSelectedRows();
+
             double scrollOffset = GetVerticalScrollOffset(dgv_Overview);
 
-            SortData();
+            ShowRows();
 
             UpdateTotalLabel();
 
-            RestoreSelection(selectedIds, scrollOffset);
+            RestoreSelection(selection, scrollOffset);
         }
 
         /// <summary>
@@ -248,53 +257,55 @@ namespace CarboLifeUI.UI
             lbl_Total.Content = "TOTAL: " + Math.Round(totals, 2) + " tCO₂e";
         }
 
-        private List<int> GetSelectedGroupIds()
+        /// <summary>
+        /// What a row is recognised by after a refresh, which makes new rows for the parts of a
+        /// group. See CarboProject.GetRows.
+        /// </summary>
+        private struct RowKey
         {
-            List<int> ids = new List<int>();
+            public int GroupId;
+            public string Heading;
+            public string InnerHeading;
+        }
 
-            if (dgv_Overview.SelectedItems == null)
-                return ids;
-
-            foreach (object item in dgv_Overview.SelectedItems)
+        private RowKey KeyOf(CarboGroup row)
+        {
+            return new RowKey
             {
-                CarboGroup cg = item as CarboGroup;
+                GroupId = row.Id,
+                Heading = CarboProject.GetHeading(row, groupBy),
+                InnerHeading = CarboProject.GetHeading(row, thenBy)
+            };
+        }
 
-                if (cg != null)
-                    ids.Add(cg.Id);
-            }
-
-            return ids;
+        private List<RowKey> GetSelectedRows()
+        {
+            return dgv_Overview.SelectedItems.OfType<CarboGroup>().Select(KeyOf).ToList();
         }
 
         /// <summary>
-        /// Reselects the groups that were selected before the refresh and scrolls back to where
-        /// the user was. Selection is restored by group Id rather than by object reference,
-        /// because a rebuilt collection view hands back different row containers.
+        /// Reselects the rows that were selected before the refresh and scrolls back to where the
+        /// user was. A key without a heading selects the first row of its group.
         /// </summary>
-        private void RestoreSelection(List<int> selectedIds, double scrollOffset)
+        private void RestoreSelection(List<RowKey> selection, double scrollOffset)
         {
-            if (selectedIds == null || selectedIds.Count == 0)
+            if (selection == null || selection.Count == 0)
                 return;
 
             try
             {
+                List<CarboGroup> selected = rows.Where(r => selection.Contains(KeyOf(r)))
+                    .Concat(selection.Where(k => k.Heading == null)
+                        .Select(k => rows.FirstOrDefault(r => r.Id == k.GroupId)).Where(r => r != null))
+                    .Distinct().ToList();
+
                 dgv_Overview.SelectedItems.Clear();
 
-                CarboGroup first = null;
-
-                foreach (CarboGroup cg in CarboLifeProject.getGroupList)
-                {
-                    if (selectedIds.Contains(cg.Id) == false)
-                        continue;
-
-                    dgv_Overview.SelectedItems.Add(cg);
-
-                    if (first == null)
-                        first = cg;
-                }
+                foreach (CarboGroup row in selected)
+                    dgv_Overview.SelectedItems.Add(row);
 
                 //The element grid below follows the selection, so put it back too.
-                dgv_Elements.ItemsSource = first == null ? null : first.AllElements;
+                dgv_Elements.ItemsSource = selected.Count == 0 ? null : selected[0].AllElements;
 
                 SetVerticalScrollOffset(dgv_Overview, scrollOffset);
             }
@@ -376,7 +387,7 @@ namespace CarboLifeUI.UI
                         {
                             foreach (CarboGroup cg in selectedGroups)
                             {
-                                CarboLifeProject.UpdateMaterial(cg, materialEditor.selectedMaterial);
+                                CarboLifeProject.UpdateMaterial(CarboLifeProject.GetOwnGroup(cg), materialEditor.selectedMaterial);
                             }
                         }
                     }
@@ -436,12 +447,18 @@ namespace CarboLifeUI.UI
 
             if (dgv_Overview != null)
             {
-                CarboGroup carboGroup = (CarboGroup)dgv_Overview.SelectedItem;
+                CarboGroup carboGroup = e.Row.Item as CarboGroup;
 
                 if (carboGroup != null)
                 {
                     TextBox t = e.EditingElement as TextBox;
                     DataGridColumn dgc = e.Column;
+
+                    //Part of a group gets a group of its own before it is changed. The row stays on
+                    //the same elements, so the edit below, or the binding, reaches only those. The
+                    //volume of elements cannot be typed over.
+                    if (textUnchanged == false && dgc.Header.ToString().StartsWith("Volume") == false)
+                        CarboLifeProject.GetOwnGroup(carboGroup);
 
                     if (t != null)
                     {
@@ -548,7 +565,7 @@ namespace CarboLifeUI.UI
                     MessageBoxResult result = MessageBox.Show("Do you really want to remove all elements from this collection? This action can NOT be undone", "Warning", MessageBoxButton.YesNo, MessageBoxImage.Stop);
                     if (result == MessageBoxResult.Yes)
                     {
-                        CarboLifeProject.PurgeElements(carboGroup);
+                        CarboLifeProject.PurgeElements(CarboLifeProject.GetOwnGroup(carboGroup));
                     }
                 }
                 else
@@ -600,6 +617,7 @@ namespace CarboLifeUI.UI
                                 CarboGroup cg = item as CarboGroup;
                                 if (cg != null)
                                 {
+                                    cg = CarboLifeProject.GetOwnGroup(cg);
                                     cg.Additional = reinforementWindow.addtionalValue;
                                     cg.AdditionalDescription = reinforementWindow.additionalDescription;
                                 }
@@ -632,66 +650,320 @@ namespace CarboLifeUI.UI
             ApplyAndRefresh();
         }
 
-        //SortByMaterial and SortByCategoty are gone: SortData covers both against one reused
-        //collection view, instead of each building its own and re-sourcing the grid.
+        // ---- Headings ----
 
-        private void ComboBox_DropDownClosed(object sender, EventArgs e)
+        private static readonly Dictionary<string, CarboHeading> headings = new Dictionary<string, CarboHeading>
         {
-            SortData();
+            { "None", CarboHeading.None },
+            { "Category", CarboHeading.Category },
+            { "Material", CarboHeading.Material },
+            { "Level", CarboHeading.Level },
+            { "Phase", CarboHeading.Phase },
+            { "Substructure", CarboHeading.Substructure },
+            { "Additional data", CarboHeading.AdditionalData }
+        };
+
+        private CarboHeading groupBy = CarboHeading.Category;
+        private CarboHeading thenBy = CarboHeading.None;
+
+        /// <summary>What the grid shows, see CarboProject.GetRows. Refilled, never replaced.</summary>
+        private readonly List<CarboGroup> rows = new List<CarboGroup>();
+
+        /// <summary>The one collection view on the rows, only made again for other headings.</summary>
+        private ListCollectionView rowView;
+
+        /// <summary>The headings the user closed. A refresh makes new ones, which start open.</summary>
+        private readonly HashSet<string> closedHeadings = new HashSet<string>();
+
+        private void Headings_SelectionChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
+        {
+            //Also raised while the window is being built, before the second list exists.
+            if (gal_GroupBy == null || gal_ThenBy == null)
+                return;
+
+            //The rows are about to change, the groups they belong to are not.
+            List<RowKey> selection = GetSelectedRows()
+                .Select(k => new RowKey { GroupId = k.GroupId }).Distinct().ToList();
+
+            groupBy = GetHeadingChoice(gal_GroupBy);
+            thenBy = GetHeadingChoice(gal_ThenBy);
+
+            if (thenBy == groupBy)
+                thenBy = CarboHeading.None;
+
+            closedHeadings.Clear();
+            rowView = null;
+
+            refreshData(selection);
         }
 
-        /// <summary>The one collection view behind the group grid, kept and reused.</summary>
-        private ListCollectionView groupView;
-
-        /// <summary>What groupView is grouped by, so it is only rebuilt when that changes.</summary>
-        private string groupViewGroupedBy;
+        private static CarboHeading GetHeadingChoice(RibbonGallery gallery)
+        {
+            CarboHeading result;
+            return headings.TryGetValue(gallery.SelectedValue as string ?? "None", out result) ? result : CarboHeading.None;
+        }
 
         /// <summary>
-        /// Groups the grid by material or by category.
+        /// Shows the groups as they are now.
         ///
-        /// The view is built once and then refreshed in place. It used to be rebuilt from scratch
-        /// on every call, and because refreshData assigned ItemsSource, then SortByX assigned null
-        /// and then a brand new ListCollectionView, the grid was re-sourced three times per
-        /// refresh and landed on a view that had never heard of the previous selection. That is
-        /// why the selected row, the scroll position and the element grid were lost every time.
+        /// The view is refreshed in place. Giving the grid a new one on every refresh is what used
+        /// to lose the selected row and the scroll position.
         /// </summary>
-        private void SortData()
+        private void ShowRows()
         {
             if (CarboLifeProject == null || CarboLifeProject.getGroupList == null)
                 return;
 
-            string groupBy = cbb_SortValue.Text == "Material" ? "MaterialName" : "Category";
+            rows.Clear();
+            rows.AddRange(CarboLifeProject.GetRows(groupBy, thenBy));
 
-            bool needsRebuild = groupView == null
-                             || groupViewGroupedBy != groupBy
-                             || ReferenceEquals(groupView.SourceCollection, CarboLifeProject.getGroupList) == false;
-
-            if (needsRebuild)
+            if (rowView != null)
             {
-                RebuildGroupView(groupBy);
-                return;
+                try
+                {
+                    rowView.Refresh();
+                    return;
+                }
+                catch (InvalidOperationException)
+                {
+                    //A view mid-edit refuses to refresh; a new one always works.
+                }
             }
 
-            //Same list, same grouping: re-read the values. CarboGroup raises no change
-            //notifications, so this is what makes new EC and mass figures appear.
-            try
+            rowView = new ListCollectionView(rows);
+            rowView.GroupDescriptions.Add(new PropertyGroupDescription(null, new HeadingConverter(groupBy)));
+
+            if (thenBy != CarboHeading.None)
+                rowView.GroupDescriptions.Add(new PropertyGroupDescription(null, new HeadingConverter(thenBy)));
+
+            dgv_Overview.ItemsSource = rowView;
+        }
+
+        private class HeadingConverter : IValueConverter
+        {
+            private readonly CarboHeading by;
+
+            public HeadingConverter(CarboHeading by)
             {
-                groupView.Refresh();
+                this.by = by;
             }
-            catch (InvalidOperationException)
+
+            public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
             {
-                //A view mid-edit refuses to refresh; rebuilding always works.
-                RebuildGroupView(groupBy);
+                CarboGroup row = value as CarboGroup;
+                return row == null ? "" : CarboProject.GetHeading(row, by);
+            }
+
+            public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+            {
+                throw new NotSupportedException();
             }
         }
 
-        private void RebuildGroupView(string groupBy)
+        private void Heading_Loaded(object sender, RoutedEventArgs e)
         {
-            groupView = new ListCollectionView(CarboLifeProject.getGroupList);
-            groupView.GroupDescriptions.Add(new PropertyGroupDescription(groupBy));
-            groupViewGroupedBy = groupBy;
+            Expander heading = (Expander)sender;
+            heading.IsExpanded = closedHeadings.Contains(PathOf(heading)) == false;
+        }
 
-            dgv_Overview.ItemsSource = groupView;
+        private void Heading_Toggled(object sender, RoutedEventArgs e)
+        {
+            //The event of an inner heading passes through the one it is in.
+            if (ReferenceEquals(e.OriginalSource, sender) == false)
+                return;
+
+            Expander heading = (Expander)sender;
+
+            if (heading.IsLoaded == false)
+                return;
+
+            if (heading.IsExpanded)
+                closedHeadings.Remove(PathOf(heading));
+            else
+                closedHeadings.Add(PathOf(heading));
+        }
+
+        /// <summary>A heading with the one it is in, as the same level can be under two categories.</summary>
+        private static string PathOf(Expander heading)
+        {
+            CollectionViewGroup group = heading.DataContext as CollectionViewGroup;
+            string name = group == null ? "" : group.Name as string;
+            Expander outer = FindParent<Expander>(VisualTreeHelper.GetParent(heading));
+
+            return outer == null ? name : PathOf(outer) + "\n" + name;
+        }
+
+        private static T FindParent<T>(DependencyObject from) where T : DependencyObject
+        {
+            while (from != null && from is T == false)
+                from = from is Visual ? VisualTreeHelper.GetParent(from) : LogicalTreeHelper.GetParent(from);
+
+            return from as T;
+        }
+
+        // ---- Dragging elements to another group ----
+
+        /// <summary>Where the mouse went down on a selected element, null when it did not.</summary>
+        private System.Windows.Point? dragStart;
+        private List<CarboElement> draggedElements;
+        private DataGridRow dropRow;
+
+        private void Dgv_Elements_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            dragStart = null;
+
+            DataGridCell cell = FindParent<DataGridCell>(e.OriginalSource as DependencyObject);
+            DataGridRow row = FindParent<DataGridRow>(cell);
+
+            if (row == null || row.IsSelected == false || Keyboard.Modifiers != ModifierKeys.None)
+                return;
+
+            //The tick boxes still have to work.
+            if (cell.Column is DataGridCheckBoxColumn && cell.Column.IsReadOnly == false)
+                return;
+
+            //The grid would select this row only, or start selecting the rows the mouse passes.
+            dragStart = e.GetPosition(dgv_Elements);
+            dgv_Elements.Focus();
+            e.Handled = true;
+        }
+
+        private void Dgv_Elements_PreviewMouseMove(object sender, MouseEventArgs e)
+        {
+            if (dragStart == null)
+                return;
+
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                dragStart = null;
+                return;
+            }
+
+            Vector moved = e.GetPosition(dgv_Elements) - dragStart.Value;
+
+            if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance)
+                return;
+
+            dragStart = null;
+            draggedElements = dgv_Elements.SelectedItems.OfType<CarboElement>().ToList();
+
+            try
+            {
+                DragDrop.DoDragDrop(dgv_Elements, new DataObject("CarboLifeElements", draggedElements.Count), DragDropEffects.Move);
+            }
+            finally
+            {
+                draggedElements = null;
+                MarkDropRow(null);
+            }
+        }
+
+        /// <summary>A click without a drag: what the grid would have done when the mouse went down.</summary>
+        private void Dgv_Elements_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (dragStart == null)
+                return;
+
+            dragStart = null;
+
+            DataGridRow row = FindParent<DataGridRow>(e.OriginalSource as DependencyObject);
+
+            if (row != null)
+            {
+                //Cleared first: the first of several is the SelectedItem already.
+                dgv_Elements.SelectedItems.Clear();
+                dgv_Elements.SelectedItem = row.Item;
+            }
+        }
+
+        private void Dgv_Overview_DragOver(object sender, DragEventArgs e)
+        {
+            e.Handled = true;
+
+            DataGridRow row = GetDropRow(e);
+
+            e.Effects = row == null ? DragDropEffects.None : DragDropEffects.Move;
+            MarkDropRow(row);
+            ScrollNearEdge(e.GetPosition(dgv_Overview).Y);
+        }
+
+        private void Dgv_Overview_DragLeave(object sender, DragEventArgs e)
+        {
+            MarkDropRow(null);
+        }
+
+        private void Dgv_Overview_Drop(object sender, DragEventArgs e)
+        {
+            e.Handled = true;
+
+            DataGridRow row = GetDropRow(e);
+            MarkDropRow(null);
+
+            if (row != null)
+                MoveToGroup(draggedElements, (CarboGroup)row.Item);
+        }
+
+        private void MoveToGroup(List<CarboElement> elements, CarboGroup target)
+        {
+            try
+            {
+                //Taken first: a row goes by its elements, and some of those are leaving.
+                List<RowKey> selection = GetSelectedRows();
+
+                CarboLifeProject.MoveToGroup(elements, target);
+                ApplyAndRefresh(selection);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Warning", MessageBoxButton.OK);
+            }
+        }
+
+        /// <summary>The row under the mouse, null when the elements cannot go there.</summary>
+        private DataGridRow GetDropRow(DragEventArgs e)
+        {
+            DataGridRow row = FindParent<DataGridRow>(e.OriginalSource as DependencyObject);
+
+            return row != null && CarboLifeProject.CanMoveToGroup(draggedElements, row.Item as CarboGroup) ? row : null;
+        }
+
+        private void MarkDropRow(DataGridRow row)
+        {
+            if (ReferenceEquals(row, dropRow))
+                return;
+
+            foreach (DataGridCell cell in CellsOf(dropRow))
+                cell.ClearValue(BackgroundProperty);
+
+            dropRow = row;
+
+            foreach (DataGridCell cell in CellsOf(dropRow))
+                cell.Background = Brushes.LightSkyBlue;
+        }
+
+        private List<DataGridCell> CellsOf(DataGridRow row)
+        {
+            if (row == null)
+                return new List<DataGridCell>();
+
+            return dgv_Overview.Columns.Select(c => c.GetCellContent(row))
+                .Where(content => content != null).Select(content => content.Parent).OfType<DataGridCell>().ToList();
+        }
+
+        /// <summary>So that a group that is not on screen can be reached during a drag.</summary>
+        private void ScrollNearEdge(double y)
+        {
+            ScrollViewer viewer = FindScrollViewer(dgv_Overview);
+
+            if (viewer == null)
+                return;
+
+            //Over the column titles at the top, or the scroll bar at the bottom.
+            if (y < 35)
+                viewer.LineUp();
+            else if (y > dgv_Overview.ActualHeight - 25)
+                viewer.LineDown();
         }
 
         private void Btn_ShowHideCorrections_Click(object sender, RoutedEventArgs e)
@@ -729,13 +1001,13 @@ namespace CarboLifeUI.UI
                 {
 
                     CarboGroup selectedCarboGroup = (CarboGroup)dgv_Overview.SelectedItem;
+                    List<RowKey> selection = GetSelectedRows();
 
                     CarboLifeProject.MoveToNewGroup(selectedCarboElementList, "Copy of: " + selectedCarboGroup.Description);
 
                     MessageBox.Show(selectedCarboElementList.Count + " elements moved to new group", "Message", MessageBoxButton.OK);
 
-                    CarboLifeProject.CalculateProject();
-                    refreshData();
+                    ApplyAndRefresh(selection);
                 }
             }
             catch (Exception ex)
@@ -927,6 +1199,7 @@ namespace CarboLifeUI.UI
                 if (advancedEditor.isAccepted == true)
                 {
                     CarboGroup edited = advancedEditor.group;
+                    carboGroup = CarboLifeProject.GetOwnGroup(carboGroup);
 
                     carboGroup.Correction = edited.Correction;
                     carboGroup.CorrectionDescription = edited.CorrectionDescription;
@@ -971,8 +1244,9 @@ namespace CarboLifeUI.UI
                 if(splitter.dialogOk == true)
                 {
                     //What was found gets a group of its own, the rest stays where it is.
+                    List<RowKey> selection = GetSelectedRows();
                     CarboLifeProject.MoveToNewGroup(splitter.FoundElements);
-                    ApplyAndRefresh();
+                    ApplyAndRefresh(selection);
                 }
 
 
@@ -1015,7 +1289,7 @@ namespace CarboLifeUI.UI
                             CarboGroup cg = item as CarboGroup;
                             if (cg != null)
                             {
-                                cg.inUseProperties = inUseEditor.inUseProperties;
+                                CarboLifeProject.GetOwnGroup(cg).inUseProperties = inUseEditor.inUseProperties;
 
                                 //cg.B4Factor = inUseEditor.materialB1B5Properties.B4;
                             }

@@ -131,17 +131,32 @@
                 <RibbonGroup x:Name="Table" Header="Table">
                     <RibbonCheckBox Name="chx_AdvancedShow" Label="Show/Hide Advanced" ToolTip="Show/Hide advanced settings" Checked="Btn_ShowHideCorrections_Click" Unchecked="Btn_ShowHideCorrections_Click"></RibbonCheckBox>
 
-                    <RibbonComboBox Label="Sort by: " 
-                  SelectionBoxWidth="62"
-                  VerticalAlignment="Center" 
-                  IsEditable="True" DropDownClosed="ComboBox_DropDownClosed"
-                                    Name="cbb_SortValue">
-                        <RibbonGallery SelectedValue="Green"
-                          SelectedValuePath="Content"
-                          MaxColumnCount="1">
+                    <RibbonComboBox Label="Group by: " SelectionBoxWidth="100" VerticalAlignment="Center" Name="cbb_GroupBy"
+                                    ToolTip="Puts the groups under headings. A group that belongs under several shows its part under each.">
+                        <RibbonGallery Name="gal_GroupBy" SelectedValue="Category" SelectedValuePath="Content" MaxColumnCount="1"
+                                       SelectionChanged="Headings_SelectionChanged">
                             <RibbonGalleryCategory>
-                                <RibbonGalleryItem Content="Material" Foreground="Black" />
                                 <RibbonGalleryItem Content="Category" Foreground="Black" />
+                                <RibbonGalleryItem Content="Material" Foreground="Black" />
+                                <RibbonGalleryItem Content="Level" Foreground="Black" />
+                                <RibbonGalleryItem Content="Phase" Foreground="Black" />
+                                <RibbonGalleryItem Content="Substructure" Foreground="Black" />
+                                <RibbonGalleryItem Content="Additional data" Foreground="Black" />
+                            </RibbonGalleryCategory>
+                        </RibbonGallery>
+                    </RibbonComboBox>
+                    <RibbonComboBox Label="Then by:   " SelectionBoxWidth="100" VerticalAlignment="Center" Name="cbb_ThenBy"
+                                    ToolTip="Headings inside the headings.">
+                        <RibbonGallery Name="gal_ThenBy" SelectedValue="None" SelectedValuePath="Content" MaxColumnCount="1"
+                                       SelectionChanged="Headings_SelectionChanged">
+                            <RibbonGalleryCategory>
+                                <RibbonGalleryItem Content="None" Foreground="Black" />
+                                <RibbonGalleryItem Content="Category" Foreground="Black" />
+                                <RibbonGalleryItem Content="Material" Foreground="Black" />
+                                <RibbonGalleryItem Content="Level" Foreground="Black" />
+                                <RibbonGalleryItem Content="Phase" Foreground="Black" />
+                                <RibbonGalleryItem Content="Substructure" Foreground="Black" />
+                                <RibbonGalleryItem Content="Additional data" Foreground="Black" />
                             </RibbonGalleryCategory>
                         </RibbonGallery>
                     </RibbonComboBox>
@@ -152,39 +167,46 @@
 
         <DataGrid x:Name="dgv_Overview" Grid.Row="4" Grid.Column="1" 
                               Margin="5,5,5,5" AutoGenerateColumns="False" ItemsSource="{Binding}" IsReadOnly="False" SelectionChanged="Dgv_Overview_SelectionChanged" 
-                  CanUserDeleteRows="False" CanUserAddRows="False" CanUserReorderColumns="False" CanUserResizeRows="True" CanUserResizeColumns="True" CellEditEnding="Dgv_Overview_CellEditEnding" PreparingCellForEdit="Dgv_Overview_PreparingCellForEdit" HorizontalScrollBarVisibility="Visible"  >
+                  CanUserDeleteRows="False" CanUserAddRows="False" CanUserReorderColumns="False" CanUserResizeRows="True" CanUserResizeColumns="True" CellEditEnding="Dgv_Overview_CellEditEnding" PreparingCellForEdit="Dgv_Overview_PreparingCellForEdit" HorizontalScrollBarVisibility="Visible"
+                  AllowDrop="True" DragOver="Dgv_Overview_DragOver" DragLeave="Dgv_Overview_DragLeave" Drop="Dgv_Overview_Drop">
             <DataGrid.Resources>
                 <local:SumValues x:Key="SumValues"/>
                 <local:RoundTo3DecimalsConverter x:Key="RoundTo3Decimals"/>
+
+                <!-- The padding only moves the heading in: the columns have to stay under theirs. -->
+                <Style x:Key="HeadingStyle" TargetType="{x:Type GroupItem}">
+                    <Setter Property="Background" Value="#ffe3dd"/>
+                    <Setter Property="Padding" Value="5,0,0,0"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="{x:Type GroupItem}">
+                                <Expander BorderThickness="1,1,1,1" Foreground="Black" Background="{TemplateBinding Background}" BorderBrush="#ffd8cf"
+                                          Loaded="Heading_Loaded" Expanded="Heading_Toggled" Collapsed="Heading_Toggled" IsExpanded="True">
+                                    <Expander.Header>
+                                        <DockPanel Width="800">
+                                            <TextBlock FontSize="14" FontFamily="Segoe UI" FontWeight="Bold" Text="{Binding Path=Name}" Margin="{TemplateBinding Padding}"/>
+                                            <TextBlock FontSize="14" FontFamily="Segoe UI" HorizontalAlignment="Right" VerticalAlignment="Top" FontWeight="Bold" Margin="50,0,20,0"  Text="{Binding StringFormat=Total: {0}, Converter={StaticResource SumValues}, ConverterParameter=EC}"/>
+                                        </DockPanel>
+                                    </Expander.Header>
+                                    <Expander.Content>
+                                        <ItemsPresenter />
+                                    </Expander.Content>
+                                </Expander>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+
+                <Style x:Key="InnerHeadingStyle" TargetType="{x:Type GroupItem}" BasedOn="{StaticResource HeadingStyle}">
+                    <Setter Property="Background" Value="#fff4f1"/>
+                    <Setter Property="Padding" Value="30,0,0,0"/>
+                </Style>
             </DataGrid.Resources>
 
 
             <DataGrid.GroupStyle>
-                <GroupStyle>
-                    <GroupStyle.ContainerStyle>
-                        <Style TargetType="{x:Type GroupItem}">
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="{x:Type GroupItem}">
-                                        <Expander IsExpanded="True" BorderThickness="1,1,1,1" Foreground="Black" Background="#ffe3dd" BorderBrush="#ffd8cf">
-                                            <Expander.Header>
-                                                <DockPanel Width="800"  >
-                                                    <TextBlock FontSize="14" FontFamily="Segoe UI" FontWeight="Bold" Text="{Binding Path=Name}" Margin="5,0,0,0"/>
-                                                    <TextBlock FontSize="14" FontFamily="Segoe UI" FontWeight="Bold" Text="{Binding Path=ItemCount}" Visibility="Hidden"/>
-                                                    <TextBlock FontSize="14" FontFamily="Segoe UI" HorizontalAlignment="Right" VerticalAlignment="Top" FontWeight="Bold" Margin="50,0,20,0"  Text="{Binding StringFormat=Total: {0}, Converter={StaticResource SumValues}, ConverterParameter=EC}" Visibility="Visible"/>
-                                                </DockPanel>
-                                            </Expander.Header>
-                                            <Expander.Content>
-                                                <ItemsPresenter />
-                                            </Expander.Content>
-                                        </Expander>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                                <!--Experimental-->
-                            </Setter>
-                        </Style>
-                    </GroupStyle.ContainerStyle>
-                </GroupStyle>
+                <GroupStyle ContainerStyle="{StaticResource HeadingStyle}"/>
+                <GroupStyle ContainerStyle="{StaticResource InnerHeadingStyle}"/>
             </DataGrid.GroupStyle>
 
 
@@ -297,7 +319,10 @@
             </MenuItem>
         </Menu>
 
-        <DataGrid x:Name="dgv_Elements" Grid.Row="7" Grid.Column="1" Margin="5,5,5,5" CanUserAddRows="False" CanUserDeleteRows="False" PreviewKeyDown="Dgv_Elements_PreviewKeyDown" IsReadOnly="False" Visibility="Visible" AutoGenerateColumns="False" >
+        <DataGrid x:Name="dgv_Elements" Grid.Row="7" Grid.Column="1" Margin="5,5,5,5" CanUserAddRows="False" CanUserDeleteRows="False" PreviewKeyDown="Dgv_Elements_PreviewKeyDown" 
+                  PreviewMouseLeftButtonDown="Dgv_Elements_PreviewMouseLeftButtonDown" PreviewMouseMove="Dgv_Elements_PreviewMouseMove" PreviewMouseLeftButtonUp="Dgv_Elements_PreviewMouseLeftButtonUp"
+                  ToolTip="Drag selected elements onto a group above to move them there." ToolTipService.InitialShowDelay="1500"
+                  IsReadOnly="False" Visibility="Visible" AutoGenerateColumns="False" >
             <DataGrid.Columns>
                 <DataGridTextColumn MinWidth="25" Header="Id" Binding="{Binding Path=Id}" IsReadOnly="True" Visibility="Visible"/>
                 
