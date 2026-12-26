@@ -652,9 +652,12 @@ namespace CarboLifeRevit
                 //Get Additional Parameter:
                 additionalParameter = getParametervalue(el, settings.AdditionalParameterElementType,settings.AdditionalParameter);
 
-                grade = getParametervalue(el, settings.GradeParameterType, settings.GradeParameterName);
+                //Not read when it is switched off, a name can still be filled in then.
+                grade = settings.IncludeGradeParameter == true
+                    ? getParametervalue(el, settings.GradeParameterType, settings.GradeParameterName) : "";
                 rcDensity = getRCDensityValue(el, settings.RCParameterType, settings.RCParameterName);
-                correction = getParametervalue(el, settings.CorrectionParameterType, settings.CorrectionParameterName);
+                correction = settings.IncludeCorrectionParameter == true
+                    ? getParametervalue(el, settings.CorrectionParameterType, settings.CorrectionParameterName) : "";
 
                 //Get the level (in meter)
 

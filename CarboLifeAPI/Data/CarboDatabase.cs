@@ -27,6 +27,13 @@ namespace CarboLifeAPI.Data
         /// </summary>
         private CarboMaterialMatcher matcher;
 
+        /// <summary>
+        /// The ids of the materials that were deleted, which a new one does not get: the same id
+        /// under another name is how a renamed material is recognised, see
+        /// CarboProject.UpdateAllMaterials.
+        /// </summary>
+        private readonly List<int> deletedIds = new List<int>();
+
         public List<CarboMaterial> getData()
         {
             return CarboMaterialList;
@@ -590,7 +597,7 @@ namespace CarboLifeAPI.Data
         private int getUniqueId(HashSet<int> taken = null)
         {
             if (taken == null)
-                taken = new HashSet<int>(CarboMaterialList.Select(cm => cm.Id));
+                taken = new HashSet<int>(CarboMaterialList.Select(cm => cm.Id).Concat(deletedIds));
 
             int highest = GeneratedIdFirst - 1;
             foreach (int id in taken)
@@ -639,6 +646,7 @@ namespace CarboLifeAPI.Data
                         }
 
                         name = CarboMaterialList[i].Name;
+                        deletedIds.Add(id);
                         CarboMaterialList.RemoveAt(i);
                         InvalidateMatchIndex();
                         ok = true;
@@ -671,6 +679,7 @@ namespace CarboLifeAPI.Data
                         if (CarboMaterialList[i].IsSystemEmpty())
                             return false;
 
+                        deletedIds.Add(CarboMaterialList[i].Id);
                         CarboMaterialList.RemoveAt(i);
                         InvalidateMatchIndex();
                         result = true;
@@ -755,6 +764,7 @@ namespace CarboLifeAPI.Data
             //The editor hands its copy back as the project database. Without the name, mappings
             //saved afterwards were stored for no template and never applied again.
             copy.templateName = this.templateName;
+            copy.deletedIds.AddRange(deletedIds);
 
             return copy;
 

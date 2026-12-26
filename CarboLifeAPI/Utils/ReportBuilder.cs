@@ -618,14 +618,14 @@ namespace CarboLifeAPI
                     html += "<TD align='left' valign='middle'>" + Math.Round(cbg.PerCent, 2) + "</td>" + System.Environment.NewLine;
 
                     //Per Group
-                    html += "<TD align='left' valign='middle'>" + Math.Round(Math.Round(cbg.Material.ECI_A1A3 * cbg.Mass, 3), 2) + "</td>" + System.Environment.NewLine;
-                    html += "<TD align='left' valign='middle'>" + Math.Round(Math.Round(cbg.Material.ECI_A4 * cbg.Mass, 3), 2) + "</td>" + System.Environment.NewLine;
-                    html += "<TD align='left' valign='middle'>" + Math.Round(Math.Round(cbg.Material.ECI_A5 * cbg.Mass, 3), 2) + "</td>" + System.Environment.NewLine;
-                    html += "<TD align='left' valign='middle'>" + Math.Round(Math.Round(cbg.Material.ECI_B1B5 * cbg.Mass, 3), 2) + "</td>" + System.Environment.NewLine;
-                    html += "<TD align='left' valign='middle'>" + Math.Round(Math.Round(cbg.Material.ECI_C1C4 * cbg.Mass, 3), 2) + "</td>" + System.Environment.NewLine;
-                    html += "<TD align='left' valign='middle'>" + Math.Round(Math.Round(cbg.Material.ECI_D * cbg.Mass, 3), 2) + "</td>" + System.Environment.NewLine;
-                    html += "<TD align='left' valign='middle'>" + Math.Round(Math.Round(cbg.Material.ECI_Mix * cbg.Mass, 3), 2) + "</td>" + System.Environment.NewLine;
-                    html += "<TD align='left' valign='middle'>" + Math.Round(Math.Round(cbg.Material.ECI_Seq * cbg.Mass, 3), 2) + "</td>" + System.Environment.NewLine;
+                    html += "<TD align='left' valign='middle'>" + Math.Round(cbg.getTotalA1A3, 2) + "</td>" + System.Environment.NewLine;
+                    html += "<TD align='left' valign='middle'>" + Math.Round(cbg.getTotalA4, 2) + "</td>" + System.Environment.NewLine;
+                    html += "<TD align='left' valign='middle'>" + Math.Round(cbg.getTotalA5, 2) + "</td>" + System.Environment.NewLine;
+                    html += "<TD align='left' valign='middle'>" + Math.Round(cbg.getTotalB1B7, 2) + "</td>" + System.Environment.NewLine;
+                    html += "<TD align='left' valign='middle'>" + Math.Round(cbg.getTotalC1C4, 2) + "</td>" + System.Environment.NewLine;
+                    html += "<TD align='left' valign='middle'>" + Math.Round(cbg.getTotalD, 2) + "</td>" + System.Environment.NewLine;
+                    html += "<TD align='left' valign='middle'>" + Math.Round(cbg.getTotalMix, 2) + "</td>" + System.Environment.NewLine;
+                    html += "<TD align='left' valign='middle'>" + Math.Round(cbg.getTotalSeq, 2) + "</td>" + System.Environment.NewLine;
 
                     html += "</TR>" + System.Environment.NewLine;
 
@@ -661,14 +661,14 @@ namespace CarboLifeAPI
                 "", "",                                         //ECI per kg and per m3
                 sumCell(list, g => g.EC),
                 list.Count > 0 ? "100" : "",
-                sumCell(list, g => g.Material.ECI_A1A3 * g.Mass),
-                sumCell(list, g => g.Material.ECI_A4 * g.Mass),
-                sumCell(list, g => g.Material.ECI_A5 * g.Mass),
-                sumCell(list, g => g.Material.ECI_B1B5 * g.Mass),
-                sumCell(list, g => g.Material.ECI_C1C4 * g.Mass),
-                sumCell(list, g => g.Material.ECI_D * g.Mass),
-                sumCell(list, g => g.Material.ECI_Mix * g.Mass),
-                sumCell(list, g => g.Material.ECI_Seq * g.Mass)
+                sumCell(list, g => g.getTotalA1A3),
+                sumCell(list, g => g.getTotalA4),
+                sumCell(list, g => g.getTotalA5),
+                sumCell(list, g => g.getTotalB1B7),
+                sumCell(list, g => g.getTotalC1C4),
+                sumCell(list, g => g.getTotalD),
+                sumCell(list, g => g.getTotalMix),
+                sumCell(list, g => g.getTotalSeq)
             };
 
             string html = "<TR class=\"totals\">" + System.Environment.NewLine;

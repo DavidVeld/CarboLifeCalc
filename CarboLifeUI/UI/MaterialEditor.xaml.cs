@@ -463,6 +463,8 @@ namespace CarboLifeUI.UI
             if (selectedMaterial == null)
                 return;
 
+            StoreGeneralProperties();
+
             A1A3Element selectedA1A3Values = selectedMaterial.materialA1A3Properties;
 
             if (selectedA1A3Values == null)
@@ -490,7 +492,6 @@ namespace CarboLifeUI.UI
                         selectedMaterial.Density = selectedMaterial.materialA1A3Properties.Density;
                 }
             }
-            StoreGeneralProperties();
             UpdateMaterialSettings();
 
         }
@@ -499,6 +500,8 @@ namespace CarboLifeUI.UI
         {
             if (selectedMaterial == null)
                 return;
+
+            StoreGeneralProperties();
 
             MaterialTransportPicker materialTransportPicker = new MaterialTransportPicker(selectedMaterial.materiaA4Properties, selectedMaterial);
             materialTransportPicker.ShowDialog();
@@ -512,7 +515,6 @@ namespace CarboLifeUI.UI
 
                 //selectedMaterial.SetProperty("ECI_A4_Settings", materialTransportPicker.Settings);
             }
-            StoreGeneralProperties();
             UpdateMaterialSettings();
         }
 
@@ -520,6 +522,8 @@ namespace CarboLifeUI.UI
         {
             if (selectedMaterial == null)
                 return;
+
+            StoreGeneralProperties();
 
             MaterialConstructionPicker materialConstructionPicker = new MaterialConstructionPicker(selectedMaterial.materialA5Properties);
             materialConstructionPicker.ShowDialog();
@@ -532,7 +536,6 @@ namespace CarboLifeUI.UI
                 selectedMaterial.ECI_A5 = selectedMaterial.materialA5Properties.value;
                 
             }
-            StoreGeneralProperties();
             UpdateMaterialSettings();
         }
 
@@ -541,6 +544,8 @@ namespace CarboLifeUI.UI
         {
             if (selectedMaterial == null)
                 return;
+
+            StoreGeneralProperties();
 
             MaterialEndofLifePicker materialEndofLifePicker = new MaterialEndofLifePicker(selectedMaterial);
             materialEndofLifePicker.ShowDialog();
@@ -552,7 +557,6 @@ namespace CarboLifeUI.UI
                 selectedMaterial.materialC1C4Properties = materialEndofLifePicker.eolProperties;
                 selectedMaterial.ECI_C1C4 = selectedMaterial.materialC1C4Properties.value;
             }
-            StoreGeneralProperties();
             UpdateMaterialSettings();
         }
 
@@ -560,6 +564,8 @@ namespace CarboLifeUI.UI
         {
             if (selectedMaterial == null)
                 return;
+
+            StoreGeneralProperties();
 
             MaterialAdditionalPicker materialAdditionalPicker = new MaterialAdditionalPicker(selectedMaterial.materialDProperties);
             materialAdditionalPicker.ShowDialog();
@@ -571,13 +577,14 @@ namespace CarboLifeUI.UI
                 selectedMaterial.materialDProperties = materialAdditionalPicker.materialDProperties;
                 selectedMaterial.ECI_D = selectedMaterial.materialDProperties.value;
             }
-            StoreGeneralProperties();
             UpdateMaterialSettings();
         }
 
 
         private void btn_Seq_Click(object sender, RoutedEventArgs e)
         {
+            StoreGeneralProperties();
+
             if (selectedMaterial != null)
             {
                 MaterialSequestrationPicker materialSequestrationPicker = new MaterialSequestrationPicker(selectedMaterial.materialSeqProperties);
@@ -591,7 +598,6 @@ namespace CarboLifeUI.UI
                     selectedMaterial.ECI_Seq = selectedMaterial.materialSeqProperties.value;
                 }
             }
-            StoreGeneralProperties();
             UpdateMaterialSettings();
         }
 
@@ -989,6 +995,8 @@ namespace CarboLifeUI.UI
 
         private void btn_FromEPD_Click(object sender, RoutedEventArgs e)
         {
+            StoreGeneralProperties();
+
             if (selectedMaterial != null)
             {
                 MaterialMyEPD epdForm = new MaterialMyEPD(selectedMaterial.Density, txt_EPDLink.Text);
@@ -1027,7 +1035,6 @@ namespace CarboLifeUI.UI
                     }
                 }
             }
-            StoreGeneralProperties();
             UpdateMaterialSettings();
 
         }

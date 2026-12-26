@@ -691,6 +691,8 @@ namespace CarboLifeUI.UI
                                 }
 
                             }
+
+                            AskToCountAdditional();
                         }
 
                     }
@@ -699,6 +701,22 @@ namespace CarboLifeUI.UI
 
             CarboLifeProject.CalculateProject();
             refreshData();
+        }
+
+        /// <summary>
+        /// Additional carbon is off in a new project, and then what was just entered does nothing.
+        /// Asked, because the switch counts every other additional value in the project too.
+        /// </summary>
+        private void AskToCountAdditional()
+        {
+            if (CarboLifeProject.calculateAdd == true)
+                return;
+
+            MessageBoxResult result = MessageBox.Show("The reinforcement was entered as additional carbon, but additional carbon is switched off in this project, so it is not in the total." +
+                Environment.NewLine + Environment.NewLine + "Do you want to switch it on?", "Additional carbon", MessageBoxButton.YesNo, MessageBoxImage.Question);
+
+            if (result == MessageBoxResult.Yes)
+                CarboLifeProject.calculateAdd = true;
         }
 
         private void Mnu_Metaldeck_Click(object sender, RoutedEventArgs e)
@@ -710,12 +728,27 @@ namespace CarboLifeUI.UI
                 ProfileWindow ProfileWindowWindow = new ProfileWindow(CarboLifeProject.CarboDatabase, carboGroup);
                 ProfileWindowWindow.ShowDialog();
 
-                if (ProfileWindowWindow.isAccepted == true)
+                if (ProfileWindowWindow.isAccepted == true && MayReplaceCorrection(carboGroup) == true)
                 {
+                    CarboGroup concrete = CarboLifeProject.GetOwnGroup(carboGroup);
+
+                    concrete.Correction = ProfileWindowWindow.correction;
+                    concrete.Description += " - Corrected volume";
+
                     CarboLifeProject.AddGroup(ProfileWindowWindow.profileGroup);
                 }
             }
             ApplyAndRefresh();
+        }
+
+        private static bool MayReplaceCorrection(CarboGroup carboGroup)
+        {
+            if (string.IsNullOrWhiteSpace(carboGroup.Correction))
+                return true;
+
+            return MessageBox.Show("This group already has the correction \"" + carboGroup.Correction + "\"." +
+                Environment.NewLine + Environment.NewLine + "Do you want to replace it with that of the metal deck? With No nothing is changed.",
+                "Metal deck", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
         }
 
         // ---- Headings ----
@@ -1234,9 +1267,7 @@ namespace CarboLifeUI.UI
 
                     if (materialEditor.acceptNew == true)
                     {
-                        CarboLifeProject.CarboDatabase = materialEditor.returnedDatabase;
-
-                        CarboLifeProject.UpdateAllMaterials();
+                        CarboLifeProject.UpdateAllMaterials(materialEditor.returnedDatabase);
                     }
                 }
                 else

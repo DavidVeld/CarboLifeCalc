@@ -71,7 +71,7 @@ namespace CarboLifeUI.UI
             cbb_RCImportType.Items.Add("Type Parameter");
             cbb_RCImportType.Items.Add("Instance Parameter");
 
-            rcMap = carboSettings.rcQuantityMap;
+            rcMap = CopyOf(carboSettings.rcQuantityMap);
             categoryType = carboSettings.RCParameterType;
             categoryName = carboSettings.RCParameterName;
 
@@ -91,6 +91,12 @@ namespace CarboLifeUI.UI
 
         }
 
+
+        /// <summary>The rows to edit. The settings get them back only when they are accepted.</summary>
+        private static List<CarboNumProperty> CopyOf(List<CarboNumProperty> map)
+        {
+            return map.Select(p => new CarboNumProperty { PropertyName = p.PropertyName, Value = p.Value }).ToList();
+        }
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {

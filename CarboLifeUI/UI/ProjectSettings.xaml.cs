@@ -382,7 +382,7 @@ namespace CarboLifeUI.UI
 
         private void btn_CalcEnergy_Click(object sender, RoutedEventArgs e)
         {
-            ProjectEnergyUsage energyusageWindow = new ProjectEnergyUsage(CarboLifeProject.energyProperties, CarboLifeProject.designLife);
+            ProjectEnergyUsage energyusageWindow = new ProjectEnergyUsage(CarboLifeProject.energyProperties.Copy(), CarboLifeProject.designLife);
             energyusageWindow.ShowDialog();
 
             if (energyusageWindow.isAccepted)

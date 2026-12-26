@@ -473,23 +473,23 @@ namespace CarboLifeRevit
                     TextNote.Create(doc, clcLegendView.Id, new XYZ(x10, y, 0.0), Math.Round((cbg.EC), 2).ToString(), clc_TextOptions);
                     TextNote.Create(doc, clcLegendView.Id, new XYZ(x11, y, 0.0), Math.Round((cbg.PerCent), 2).ToString(), clc_TextOptions);
 
-                    totalA1 += (cbg.Material.ECI_A1A3 * cbg.Mass);
-                    totalA4 += (cbg.Material.ECI_A4 * cbg.Mass);
-                    totalA5 += (cbg.Material.ECI_A5 * cbg.Mass);
-                    totalB += (cbg.Material.ECI_B1B5 * cbg.Mass);
-                    totalC += (cbg.Material.ECI_C1C4 * cbg.Mass);
-                    totalD += (cbg.Material.ECI_D * cbg.Mass);
-                    totalM += (cbg.Material.ECI_Mix * cbg.Mass);
-                    totalS += (cbg.Material.ECI_Seq * cbg.Mass);
+                    totalA1 += cbg.getTotalA1A3;
+                    totalA4 += cbg.getTotalA4;
+                    totalA5 += cbg.getTotalA5;
+                    totalB += cbg.getTotalB1B7;
+                    totalC += cbg.getTotalC1C4;
+                    totalD += cbg.getTotalD;
+                    totalM += cbg.getTotalMix;
+                    totalS += cbg.getTotalSeq;
 
-                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x12, y, 0.0), Math.Round((cbg.Material.ECI_A1A3 * cbg.Mass) / 1000, 3).ToString(), clc_TextOptions);
-                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x13, y, 0.0), Math.Round((cbg.Material.ECI_A4 * cbg.Mass) / 1000, 3).ToString(), clc_TextOptions);
-                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x14, y, 0.0), Math.Round((cbg.Material.ECI_A5 * cbg.Mass) / 1000, 3).ToString(), clc_TextOptions);
-                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x15, y, 0.0), Math.Round((cbg.Material.ECI_B1B5 * cbg.Mass) / 1000, 3).ToString(), clc_TextOptions);
-                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x16, y, 0.0), Math.Round((cbg.Material.ECI_C1C4 * cbg.Mass) / 1000, 3).ToString(), clc_TextOptions);
-                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x17, y, 0.0), Math.Round((cbg.Material.ECI_D * cbg.Mass) / 1000, 3).ToString(), clc_TextOptions);
-                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x18, y, 0.0), Math.Round((cbg.Material.ECI_Mix * cbg.Mass) / 1000, 3).ToString(), clc_TextOptions);
-                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x19, y, 0.0), Math.Round((cbg.Material.ECI_Seq * cbg.Mass) / 1000, 3).ToString(), clc_TextOptions);
+                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x12, y, 0.0), Math.Round(cbg.getTotalA1A3 / 1000, 3).ToString(), clc_TextOptions);
+                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x13, y, 0.0), Math.Round(cbg.getTotalA4 / 1000, 3).ToString(), clc_TextOptions);
+                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x14, y, 0.0), Math.Round(cbg.getTotalA5 / 1000, 3).ToString(), clc_TextOptions);
+                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x15, y, 0.0), Math.Round(cbg.getTotalB1B7 / 1000, 3).ToString(), clc_TextOptions);
+                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x16, y, 0.0), Math.Round(cbg.getTotalC1C4 / 1000, 3).ToString(), clc_TextOptions);
+                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x17, y, 0.0), Math.Round(cbg.getTotalD / 1000, 3).ToString(), clc_TextOptions);
+                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x18, y, 0.0), Math.Round(cbg.getTotalMix / 1000, 3).ToString(), clc_TextOptions);
+                    TextNote.Create(doc, clcLegendView.Id, new XYZ(x19, y, 0.0), Math.Round(cbg.getTotalSeq / 1000, 3).ToString(), clc_TextOptions);
 
 
                     doc.Regenerate();

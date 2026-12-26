@@ -538,10 +538,11 @@ namespace CarboLifeAPI.Data
         /// The start of an allowance for a group: one line for each of the group's own, linked to
         /// it, made of another material.
         /// </summary>
-        private static CarboGroup NewAllowanceGroup(CarboGroup parent, CarboMaterial material, CarboGroupOrigin origin, double rate)
+        private static CarboGroup NewAllowanceGroup(CarboGroup parent, CarboMaterial material, CarboGroupOrigin origin,
+            Func<CarboElement, double> rate)
         {
             CarboGroup result = new CarboGroup(null,
-                parent.Lines.Select(ce => getAllowanceElement(ce, material, origin, rate)).ToList(), false);
+                parent.Lines.Select(ce => getAllowanceElement(ce, material, origin, rate(ce))).ToList(), false);
 
             result.setMaterial(material);
             result.Origin = origin;

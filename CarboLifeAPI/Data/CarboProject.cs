@@ -428,33 +428,41 @@ namespace CarboLifeAPI.Data
         }
 
         /// <summary>
-        /// Update all the groups with the current materials in the database.
+        /// Takes over a database that was edited, and gives every group its material as it is there
+        /// now. A material that was given another name is still the same one.
         /// </summary>
-        public void UpdateAllMaterials()
+        public void UpdateAllMaterials(CarboDatabase edited)
         {
-            List<string> updatedmaterials = new List<string>();
-                foreach (CarboGroup gr in getGroupList)
-                {
-                try
-                {
-                    CarboMaterial cm = CarboDatabase.GetExcactMatch(gr.Material.Name);
-                    if (cm != null)
-                    {
-                        if (cm.ECI != gr.ECI)
-                        {
-                            //The material has been changed, update required. 
-                            gr.Material = cm;
-                            gr.CalculateTotals();
+            CarboDatabase before = CarboDatabase;
+            CarboDatabase = edited;
 
-                            updatedmaterials.Add(gr.MaterialName);
-                        }
-                    }
-                }
-                catch (Exception ex)
+            ChangeMaterials(() =>
+            {
+                foreach (CarboGroup group in getGroupList)
                 {
-                    MessageBox.Show(ex.Message);
+                    if (group.Material == null)
+                        continue;
+
+                    CarboMaterial now = edited.GetExcactMatch(group.Material.Name)
+                        ?? FindRenamed(before.GetExcactMatch(group.Material.Name), before, edited);
+
+                    if (now != null)
+                        group.Material = now;
                 }
-            }
+            });
+
+            justSaved = false;
+        }
+
+        private static CarboMaterial FindRenamed(CarboMaterial old, CarboDatabase before, CarboDatabase edited)
+        {
+            if (old == null)
+                return null;
+
+            CarboMaterial sameId = edited.CarboMaterialList.FirstOrDefault(m => m.Id == old.Id);
+
+            //Under a name that was there already it is another material.
+            return sameId == null || before.GetExcactMatch(sameId.Name) != null ? null : sameId;
         }
 
         /// <summary>
@@ -1439,6 +1447,28 @@ namespace CarboLifeAPI.Data
         }
 
         /// <summary>
+        /// Everything that is in the total, for the charts and tables that divide it by category or
+        /// by level: the elements from the model, and the volumes that were typed in by hand under
+        /// the category of their group.
+        /// </summary>
+        public List<CarboElement> getElementsForCharts()
+        {
+            List<CarboElement> result = getElementsFromGroups().ToList();
+
+            foreach (CarboElement typed in elementList.Where(e => e.GroupId != 0 && e.IsTypedVolume && e.EC != 0))
+            {
+                CarboElement copy = typed.CopyMe();
+
+                copy.Category = typed.GroupCategory;
+                copy.MaterialName = typed.CarboMaterialName;
+
+                result.Add(copy);
+            }
+
+            return result;
+        }
+
+        /// <summary>
         /// Copies the cumulative totals held in the buffer back onto a grouped element.
         /// </summary>
         private static void addBufferToElement(Dictionary<Int64, CarboElement> elementbuffer, CarboElement cElement)
@@ -1537,27 +1567,16 @@ namespace CarboLifeAPI.Data
 
         private void ApplyMaterial(CarboGroup TargetGroup, CarboMaterial NewMaterial)
         {
-            foreach (CarboGroup cg in getGroupList)
-            {
-                // Update selected group per se. 
-                // 
-                if (cg.Id == TargetGroup.Id)
-                {
-                    cg.setMaterial(NewMaterial);
+            CarboGroup group = getGroupList.FirstOrDefault(g => g.Id == TargetGroup.Id);
 
-                    //Picked by hand in the material selector, so this group is settled and
-                    //stops carrying the matcher's review note. Same reasoning as the mapper.
-                    cg.SetMaterialProvenance(CarboMaterialSource.UserAssigned, 1, "");
-                }
+            if (group == null)
+                return;
 
-                //Update all idential materials
-                if (cg.Material.Id == NewMaterial.Id)
-                {
-                    cg.setMaterial(NewMaterial);
+            group.setMaterial(NewMaterial);
 
-                    cg.SetMaterialProvenance(CarboMaterialSource.UserAssigned, 1, "");
-                }
-            }
+            //Picked by hand in the material selector, so this group is settled and
+            //stops carrying the matcher's review note. Same reasoning as the mapper.
+            group.SetMaterialProvenance(CarboMaterialSource.UserAssigned, 1, "");
         }
 
         /// <summary>
@@ -1726,41 +1745,6 @@ namespace CarboLifeAPI.Data
 
         private CarboGroup getRCGroup(CarboGroup grp, CarboMaterial reinforcementMaterial)
         {
-            //if there is an override to the values check this now?
-            CarboNumProperty rcDensityProperty = null;
-
-            //Says which row of the map answered, so an approximate match can be shown in the
-            //description rather than passing itself off as the rate somebody asked for.
-            CarboRcCategoryMatch rcMatch = null;
-
-            if (grp.RcDensity == 0)
-            {
-                //Was a plain ==, so only a category spelt exactly as the csv spells it found its
-                //rate and everything else silently took the 100 kg/m3 default below. The category
-                //is typed into a Revit parameter by hand as often as it comes from the Revit
-                //category name, so case, spacing and a plural all have to be forgiven.
-                rcMatch = CarboRcCategoryMatcher.Match(RevitImportSettings.rcQuantityMap, grp.Category);
-
-                if (rcMatch.Found == true)
-                    rcDensityProperty = rcMatch.Property;
-            }
-            else
-            {
-                rcDensityProperty = new CarboNumProperty
-                {
-                    PropertyName = "Manually Specified",
-                    Value = grp.RcDensity
-                };
-            }
-
-            if(rcDensityProperty == null)
-            {
-                rcDensityProperty = new CarboNumProperty();
-                rcDensityProperty.PropertyName = "Not Specified";
-                rcDensityProperty.Value = 100;
-            }
-
-
             //The calculation turns kg of rebar per m3 of concrete into a volume of the
             //reinforcement material, so it divides by that material's density. 108 of the 605
             //Okobaudat rows have none and cannot be used for this.
@@ -1768,19 +1752,31 @@ namespace CarboLifeAPI.Data
             if (reinforcementMaterial == null || reinforcementMaterial.Density <= 0)
                 return null;
 
-            CarboGroup result = NewAllowanceGroup(grp, reinforcementMaterial, CarboGroupOrigin.Reinforcement, rcDensityProperty.Value);
+            //Was a plain ==, so only a category spelt exactly as the csv spells it found its
+            //rate and everything else silently took the 100 kg/m3 default below. The category
+            //is typed into a Revit parameter by hand as often as it comes from the Revit
+            //category name, so case, spacing and a plural all have to be forgiven.
+            CarboRcCategoryMatch match = CarboRcCategoryMatcher.Match(RevitImportSettings.rcQuantityMap, grp.Category);
+            double rateOfCategory = match.Found == true ? match.Property.Value : 100;
+
+            CarboGroup result = NewAllowanceGroup(grp, reinforcementMaterial, CarboGroupOrigin.Reinforcement,
+                ce => RateOfElement(ce, rateOfCategory));
 
             //Description;
+            List<double> rates = grp.Lines.Select(ce => RateOfElement(ce, rateOfCategory)).Distinct().ToList();
+
             result.Category = CarboGroupCategories.Reinforcement;
-            result.Description = grp.Category + " reinforcement " + rcDensityProperty.Value.ToString() + " kg/m³";
+            result.Description = grp.Category + " reinforcement " + (rates.Count == 1
+                ? rates[0].ToString()
+                : rates.Min().ToString() + " to " + rates.Max().ToString()) + " kg/m³";
 
             //A rate reached through anything but an exact row name is a reading of what the
             //category was meant to say, so the row it settled on is named here. Without it the
             //group looks identical to one that matched outright, and a category quietly matched
             //to the wrong row would be invisible.
-            if (rcMatch != null && rcMatch.IsApproximate == true)
+            if (match.Found == true && match.IsApproximate == true && grp.Lines.Any(ce => ce.rcDensity == 0))
             {
-                result.Description += " (matched to \"" + rcDensityProperty.PropertyName + "\")";
+                result.Description += " (matched to \"" + match.Property.PropertyName + "\")";
             }
 
             if (result.isSubstructure == true)
@@ -1789,6 +1785,12 @@ namespace CarboLifeAPI.Data
             }
 
             return result;
+        }
+
+        /// <summary>The kg/m³ given with the element itself, or that of its category without one.</summary>
+        private static double RateOfElement(CarboElement ce, double rateOfCategory)
+        {
+            return ce.rcDensity == 0 ? rateOfCategory : ce.rcDensity;
         }
 
         /// <summary>
@@ -1934,7 +1936,7 @@ namespace CarboLifeAPI.Data
                                               string groupCategory, string volumeName, CarboGroupOrigin origin)
         {
             //The allowance is a fraction of the volume of the group it belongs to.
-            CarboGroup result = NewAllowanceGroup(grp, connectionMaterial, origin, percentage / 100);
+            CarboGroup result = NewAllowanceGroup(grp, connectionMaterial, origin, ce => percentage / 100);
 
             result.Category = groupCategory;
             result.Description = grp.Category + " connection allowance " + percentage.ToString() + "% of " + volumeName + " volume";

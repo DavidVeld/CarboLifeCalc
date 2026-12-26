@@ -230,6 +230,16 @@ namespace CarboLifeUI.UI
         }
 
 
+        private const string NoLevel = "No level";
+
+        private static string LevelOf(CarboElement ce)
+        {
+            if (ce.isSubstructure == true)
+                return "Substructure";
+
+            return string.IsNullOrWhiteSpace(ce.LevelName) ? NoLevel : ce.LevelName;
+        }
+
         internal static List<ISeries> getLevelChartMaterial(List<CarboElement> projectElements, string graphType, out List<string> labels)
         {
             List<ISeries> result = new List<ISeries>();
@@ -244,13 +254,9 @@ namespace CarboLifeUI.UI
             //add all the levels in the table:
             foreach (CarboElement ce in projectElements)
             {
-                string levelName = ce.LevelName.ToString(); //levelname
-                double elevation = Utils.ConvertMeToDouble(ce.Level.ToString()); //elevation
-                bool isSubStructure = ce.isSubstructure;
+                string levelName = LevelOf(ce);
+                double elevation = levelName == NoLevel ? double.MaxValue : ce.Level;
                 bool existingLevel = false;
-
-                if (isSubStructure == true)
-                    levelName = "Substructure";
 
                 foreach (CarboByLevelData cld in carboByLevelDataGroup.levelList)
                 {
@@ -269,15 +275,10 @@ namespace CarboLifeUI.UI
             //loop through each row and see if the data needs to be added to an item or a new row needs adding.
             foreach (CarboElement ce in projectElements)
             {
-                string levelName = ce.LevelName.ToString(); //levelname
+                string levelName = LevelOf(ce);
                 double elevation = ce.Level; //elevation
                 string groupName = "";
                 double value = ce.EC;
-
-                bool isSubStructure = ce.isSubstructure;
-                if (isSubStructure == true)
-                    levelName = "Substructure";
-
 
                 if (groupType == "Category")
                 {

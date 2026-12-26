@@ -38,7 +38,8 @@ namespace CarboLifeUI.UI
         public MaterialEndofLifePicker(CarboMaterial material)
         {
             carboMaterial = material;
-            eolProperties = material.materialC1C4Properties;
+            //Edit a copy: the caller takes it back only on Accept.
+            eolProperties = material.materialC1C4Properties.Copy();
             noUpdates = true;
 
             InitializeComponent();
@@ -71,10 +72,6 @@ namespace CarboLifeUI.UI
             //Find Profilelist;
             string myPath = Utils.getAssemblyPath() + "\\data\\" + "Eol.csv";
 
-            double a1a3Value = carboMaterial.ECI_A1A3;
-            if (a1a3Value < 0)
-                a1a3Value = a1a3Value * -1;
-
             if (File.Exists(myPath))
             {
                 DataTable profileTable = Utils.LoadCSV(myPath);
@@ -92,7 +89,7 @@ namespace CarboLifeUI.UI
 
                     newElement.Material = material;
 
-                    newElement.Incineration = a1a3Value;
+                    newElement.Incineration = inc;
                     newElement.IncinerationP = incP;
                     newElement.Landfill = landf;
                     newElement.LandfillP = landfP;

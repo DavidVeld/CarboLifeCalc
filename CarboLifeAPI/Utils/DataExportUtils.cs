@@ -806,7 +806,7 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
             SortedSet<string> allCategories = new SortedSet<string>();
             foreach (CarboProject project in projectListToCompareTo)
             {
-                List<CarboElement> projectElements = project.getElementsFromGroups().ToList();
+                List<CarboElement> projectElements = project.getElementsForCharts();
 
                 var dataPoints = CarboCalcTextUtils.ConvertResultTableToDataPointsMergedPlus(projectElements);
                 if (dataPoints != null)
@@ -905,7 +905,7 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
                     row.Add(carboLifeProject.UncertFact, 3);
 
                     // Attach Category Columns
-                    List<CarboElement> pElements = carboLifeProject.getElementsFromGroups().ToList();
+                    List<CarboElement> pElements = carboLifeProject.getElementsForCharts();
 
                     List<CarboDataPoint> catPoints = CarboCalcTextUtils.ConvertResultTableToDataPointsMergedPlus(pElements);
                     foreach (string catName in allCategories)
@@ -1141,7 +1141,7 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
 
             foreach (CarboProject project in projectListToCompareTo)
             {
-                List<CarboElement> projectElements = project.getElementsFromGroups().ToList();
+                List<CarboElement> projectElements = project.getElementsForCharts();
 
                 var dataPoints = CarboCalcTextUtils.ConvertResultTableToDataPointsMergedPlus(projectElements);
                 if (dataPoints != null)
@@ -1173,7 +1173,7 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
                     carboLifeProject.CalculateProject();
 
                     // Get the specific data points for this project
-                    List<CarboElement> projectElements = carboLifeProject.getElementsFromGroups().ToList();
+                    List<CarboElement> projectElements = carboLifeProject.getElementsForCharts();
 
                     List<CarboDataPoint> projectPoints = CarboCalcTextUtils.ConvertResultTableToDataPointsMergedPlus(projectElements);
 

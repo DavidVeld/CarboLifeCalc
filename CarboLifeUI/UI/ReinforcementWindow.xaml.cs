@@ -142,17 +142,7 @@ namespace CarboLifeUI.UI
 
         private double calculateMixedMaterial(CarboMaterial material, double densityBase, double densityToMix)
         {
-            double result = 0;
-            try
-            {
-                 result = (densityToMix * material.ECI) / densityBase;
-            }
-            catch
-            {
-                return 0;
-            }
-
-            return result;
+            return densityBase > 0 ? (densityToMix * material.ECI) / densityBase : 0;
         }
 
     }

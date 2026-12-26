@@ -137,7 +137,7 @@ namespace CarboLifeUI.UI
                 if (selectedMaterial != null)
                 {
                     lbl_Selectedname.Content = "Selected: " + selectedMaterial.Name;
-                    txt_SelectedValue.Text = Math.Round(selectedMaterial.ECI - currentMaterial.ECI_D, 3).ToString();
+                    txt_SelectedValue.Text = Math.Round(selectedMaterial.ECI - selectedMaterial.ECI_D, 3).ToString();
                 }
                 //Get and compares the existing and selected material
                 if (currentMaterial != null && selectedMaterial != null)
@@ -260,7 +260,7 @@ namespace CarboLifeUI.UI
 
             List<ICartesianAxis> xaxis = new List<ICartesianAxis>();
             List<ICartesianAxis> yaxis = new List<ICartesianAxis>();
-            List<string> elements = new List<string> { "Selected", "Current" };
+            List<string> elements = new List<string> { "Current", "Selected" };
 
             xaxis.Add(
                 new Axis
@@ -321,6 +321,13 @@ namespace CarboLifeUI.UI
             if (selectedMaterial != null)
             {
                 UpdateSelectedMaterial();
+            }
+            else
+            {
+                //The search took it off the list, so there is nothing to accept either.
+                lbl_Selectedname.Content = "Selected: ";
+                txt_SelectedValue.Text = "";
+                barchart.Series = null;
             }
         }
     }

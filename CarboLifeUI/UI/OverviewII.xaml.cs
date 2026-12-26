@@ -168,7 +168,7 @@ namespace CarboLifeUI.UI
                     else if (cbb_GraphType.SelectedValue.ToString() == "Category Merged")
                     {
                         DataTable currentProjectResult = null;
-                        List<CarboElement> projectElements = CarboLifeProject.getElementsFromGroups().ToList();
+                        List<CarboElement> projectElements = CarboLifeProject.getElementsForCharts();
                         if (projectElements != null)
                             pieSeries = GraphBuilder.GetPieChart(currentProjectResult, "Category Merged", projectElements);
 
@@ -176,7 +176,7 @@ namespace CarboLifeUI.UI
                     else if (cbb_GraphType.SelectedValue.ToString() == "Super - SubStructure")
                     {
                         DataTable currentProjectResult = null;
-                        List<CarboElement> projectElements = CarboLifeProject.getElementsFromGroups().ToList();
+                        List<CarboElement> projectElements = CarboLifeProject.getElementsForCharts();
                         if (projectElements != null)
                             pieSeries = GraphBuilder.GetPieChart(currentProjectResult, "Super - SubStructure", projectElements);
 
@@ -204,7 +204,7 @@ namespace CarboLifeUI.UI
 
                         //DataTable currentProjectResult = CarboCalcTextUtils.getByElementTable(CarboLifeProject);
 
-                        List<CarboElement> elementData = CarboLifeProject.getElementsFromGroups().ToList();
+                        List<CarboElement> elementData = CarboLifeProject.getElementsForCharts();
 
                         if (elementData.Count > 0)
                             levelSeries = GraphBuilder.getLevelChartMaterial(elementData, graphType, out labels);
