@@ -615,9 +615,18 @@ namespace CarboCircle
             }
         }
 
-        private static string revitUniqueId(carboCircleElement element)
+        internal static string revitUniqueId(carboCircleElement element)
         {
             return string.IsNullOrEmpty(element.sourceGUID) ? element.GUID : element.sourceGUID;
+        }
+
+        /// <summary>
+        /// The element with this unique id, or null when it is not in this model: deleted, or a
+        /// member of the existing building when that is another file.
+        /// </summary>
+        internal static Element findElement(Document doc, string uniqueId)
+        {
+            return string.IsNullOrEmpty(uniqueId) ? null : doc.GetElement(uniqueId);
         }
 
         private static void want(Dictionary<string, List<string>> wanted, string uniqueId, string id)
@@ -1968,14 +1977,19 @@ namespace CarboCircle
             foreach (carboCircleMatchElement element in matchedData)
             {
                 //A no-match row carries no mined member, so there is nothing on the mined side
-                //to colour. Its id is zero and resolving that would hand Revit a garbage
-                //ElementId; the required member is still real and still worth colouring as
+                //to colour; the required member is still real and still worth colouring as
                 //"needs new material".
-                if (element.mined_id > 0)
-                    reusedMinedElementIds.Add(element.mined_id.ToElementId());
+                if (element.matchRank == carboCircleMatchRules.ClassNoMatch)
+                    continue;
 
-                if (element.required_id > 0 && element.matchRank != carboCircleMatchRules.ClassNoMatch)
-                    reusedRequiredElementIds.Add(element.required_id.ToElementId());
+                Element mined = findElement(doc, element.mined_GUID);
+                Element required = findElement(doc, element.required_GUID);
+
+                if (mined != null)
+                    reusedMinedElementIds.Add(mined.Id);
+
+                if (required != null)
+                    reusedRequiredElementIds.Add(required.Id);
             }
 
             //collect leftovers
@@ -2018,40 +2032,21 @@ namespace CarboCircle
             List<carboCircleElement> volumeOpportunities = project.getCarboVolumeOpportunities();
             foreach (carboCircleElement cce in volumeOpportunities)
             {
-                try
+                if (cce.isVolumeElement == false)
+                    continue;
+
+                //A combined volume stands for all the elements in its list, a single one for itself.
+                IEnumerable<string> members = cce.guidList.Count > 0
+                    ? cce.guidList
+                    : new List<string> { revitUniqueId(cce) };
+
+                foreach (string uniqueId in members)
                 {
-                    if (cce.isVolumeElement == true)
-                    {
-                        if (cce.id != 0)
-                        {
-                            //single object Volume Elements
-                            ElementId eid = null;
+                    Element el = findElement(doc, uniqueId);
 
-                            eid = cce.id.ToElementId();
-
-                            Element el = doc.GetElement(eid);
-                            if (el != null)
-                                reusedAbleVolumeElementIds.Add(eid);
-                        }
-                        else
-                        {
-                            if (cce.idList.Count > 0)
-                            {
-                                //Combined object Volumes
-                                foreach (long id in cce.idList)
-                                {
-                                    ElementId eid = id.ToElementId();
-
-                                    Element el = doc.GetElement(eid);
-                                    if (el != null)
-                                        reusedAbleVolumeElementIds.Add(eid);
-                                }
-                            }
-                        }
-                    }
+                    if (el != null)
+                        reusedAbleVolumeElementIds.Add(el.Id);
                 }
-                catch (Exception ex) { }
-
             }
 
 

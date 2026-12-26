@@ -180,7 +180,9 @@ namespace CarboLifeUI.UI
         public CarboGroupingSettingsDialog(CarboGroupSettings settings)
         {
             importSettings = settings;
-            settings.ReloadRCMap();
+            //Only when there is none. The densities in the settings are the user's own.
+            if (settings.rcQuantityMap == null || settings.rcQuantityMap.Count == 0)
+                settings.ReloadRCMap();
 
 
             dialogOk = MessageBoxResult.Cancel;

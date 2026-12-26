@@ -17,8 +17,8 @@ namespace CarboLifeRevit
     public class ColourViewerHandler : IExternalEventHandler
     {
 
-        private static Document doc;
-        private static UIDocument uidoc;
+        private Document doc;
+        private UIDocument uidoc;
         public ExternalEvent _revitEvent;
 
         private CarboGraphResult resultList;
@@ -55,7 +55,11 @@ namespace CarboLifeRevit
 
             try
             {
-                if (doc != null)
+                if (doc != null && doc.IsValidObject == false)
+                {
+                    TaskDialog.Show("Heat map", "The model this window was opened for is closed. Close this window and open it again from the model you want to use.");
+                }
+                else if (doc != null)
                 {
                     if (commandSwitch == 0)
                     {
@@ -63,7 +67,7 @@ namespace CarboLifeRevit
                     }
                     else if(commandSwitch == 1)
                     {
-                        ImportvaluesToElements(uiapp);
+                        ImportvaluesToElements();
                     }
                     else if (commandSwitch == 3)
                     {
@@ -100,8 +104,11 @@ namespace CarboLifeRevit
         {
             if (doc != null)
             {
-                var view = doc.ActiveView;
+                //Everything is found by its unique id: numbers overlap between models.
+                ModelElements modelElements = new ModelElements(doc, resultList.guids);
 
+                if (modelElements.BelongTogether() == false)
+                    return;
 
                 using (Transaction t = new Transaction(doc, "Colour The Model"))
                 {
@@ -116,7 +123,7 @@ namespace CarboLifeRevit
                     //Reset all coulours
                     foreach (CarboValues cv in resultList.entireProjectData)
                     {
-                        Element el = doc.GetElement(cv.Id.ToElementId());
+                        Element el = modelElements.Find(cv.Id);
 
                         if (el != null)
                         {
@@ -131,7 +138,7 @@ namespace CarboLifeRevit
                     {
                         foreach (Int64 id in resultList.excludedIds)
                         {
-                            Element el = doc.GetElement(id.ToElementId());
+                            Element el = modelElements.Find(id);
 
                             if (el != null)
                             {
@@ -143,46 +150,12 @@ namespace CarboLifeRevit
                     //Colour them if required.
                     if (colourMeSwitch == true)
                     {
-                        foreach (CarboValues cv in resultList.validData)
-                        {
-                            Element el = doc.GetElement(cv.Id.ToElementId());
-                            if (el != null)
-                            {
-                                //if switch is false reset overrides.
-                                ogs = getOverrideObject(cv, solidFillPattern.Id);
-
-                            }
-
-                            doc.ActiveView.SetElementOverrides(el.Id, ogs);
-                        }
+                        colourElements(modelElements, resultList.validData, solidFillPattern.Id);
 
                         if (colourOutOfBoundsSwitch == true)
                         {
-                            foreach (CarboValues cv in resultList.outOfBoundsMaxData)
-                            {
-                                Element el = doc.GetElement(cv.Id.ToElementId());
-                                if (el != null)
-                                {
-                                    //if switch is false reset overrides.
-                                    ogs = getOverrideObject(cv, solidFillPattern.Id);
-
-                                }
-
-                                doc.ActiveView.SetElementOverrides(el.Id, ogs);
-                            }
-
-                            foreach (CarboValues cv in resultList.outOfBoundsMinData)
-                            {
-                                Element el = doc.GetElement(cv.Id.ToElementId());
-                                if (el != null)
-                                {
-                                    //if switch is false reset overrides.
-                                    ogs = getOverrideObject(cv, solidFillPattern.Id);
-
-                                }
-
-                                doc.ActiveView.SetElementOverrides(el.Id, ogs);
-                            }
+                            colourElements(modelElements, resultList.outOfBoundsMaxData, solidFillPattern.Id);
+                            colourElements(modelElements, resultList.outOfBoundsMinData, solidFillPattern.Id);
                         }
 
                         if (drawLegendView == true)
@@ -205,16 +178,33 @@ namespace CarboLifeRevit
 
 
 
-        private void ImportvaluesToElements(UIApplication uiapp)
+        /// <summary>Colours the elements that are still in the model; a deleted one is passed over.</summary>
+        private void colourElements(ModelElements modelElements, IEnumerable<CarboValues> values, ElementId fillPattern)
+        {
+            foreach (CarboValues cv in values)
+            {
+                Element el = modelElements.Find(cv.Id);
+
+                if (el != null)
+                    doc.ActiveView.SetElementOverrides(el.Id, getOverrideObject(cv, fillPattern));
+            }
+        }
+
+        private void ImportvaluesToElements()
         {
             if (doc != null)
             {
+                ModelElements modelElements = new ModelElements(doc, targetProject.getElementsFromGroups()
+                    .Select(ce => new KeyValuePair<long, string>(ce.Id, ce.GUID)));
+
+                if (modelElements.BelongTogether() == false)
+                    return;
 
                 using (Transaction t = new Transaction(doc, "Import values to Model"))
                 {
                     t.Start();
 
-                    CarboLifeImportData.ParseDataToModel(uiapp, targetProject, parameterName, clearValueSwitch);
+                    CarboLifeImportData.ParseDataToModel(modelElements, targetProject, parameterName, clearValueSwitch);
 
                     doc.Regenerate();
 

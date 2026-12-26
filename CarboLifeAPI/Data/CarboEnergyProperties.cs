@@ -76,6 +76,12 @@ namespace CarboLifeAPI.Data
             comment = "";
         }
 
+        /// <summary>A copy, for a dialog to edit without touching the original until it is accepted.</summary>
+        public CarboEnergyProperties Copy()
+        {
+            return (CarboEnergyProperties)this.MemberwiseClone();
+        }
+
         //This sets the total energy used by the project for given year
         public void calculate(int years)
         {

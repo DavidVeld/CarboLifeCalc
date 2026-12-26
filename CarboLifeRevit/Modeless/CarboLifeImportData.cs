@@ -18,12 +18,8 @@ namespace CarboLifeRevit
 {
     public static class CarboLifeImportData
     {
-        public static void ParseDataToModel(UIApplication app, CarboProject carboLifeProject, string parametername, bool clearValue)
+        internal static void ParseDataToModel(ModelElements modelElements, CarboProject carboLifeProject, string parametername, bool clearValue)
         {
-            UIDocument uidoc = app.ActiveUIDocument;
-            Document doc = uidoc.Document;
-
-
             //This part will import the data from Carbo Life Calculator back into the BIM model
             //First we need to make sure we have the shared parameters loaded, if not we will create a shared parameter file and use this for the model.
             try
@@ -38,8 +34,7 @@ namespace CarboLifeRevit
                 {
                     foreach (CarboElement ce in elementsFromGroups)
                     {
-                        ElementId id = ce.Id.ToElementId();
-                        Element testElement = doc.GetElement(id);
+                        Element testElement = modelElements.Find(ce.Id);
 
                         if (testElement != null)
                         {
@@ -81,13 +76,13 @@ namespace CarboLifeRevit
 
                 if (block == false)
                 {
-                    int ok = 0;
-                    int notOk = 0;
+                    //Per Revit element: one can be several elements here, one for each material.
+                    HashSet<long> ok = new HashSet<long>();
+                    HashSet<long> notOk = new HashSet<long>();
 
                     foreach (CarboElement ce in elementsFromGroups)
                     {
-                        ElementId id = ce.Id.ToElementId();
-                        Element targetElement = doc.GetElement(id);
+                        Element targetElement = modelElements.Find(ce.Id);
 
                         if (targetElement != null)
                         {
@@ -105,16 +100,18 @@ namespace CarboLifeRevit
                                 else
                                     carboPar.Set(valueNumber);
 
-                                ok++;
+                                ok.Add(ce.Id);
                             }
                             else
                             {
-                                notOk++;
+                                notOk.Add(ce.Id);
                             }
                         }
                     }
 
-                    MessageBox.Show(ok + " Elements successfully updated" + Environment.NewLine + notOk + " Elements skipped", "Success", MessageBoxButton.OK);
+                    MessageBox.Show(ok.Count + " Elements successfully updated" + Environment.NewLine + notOk.Count + " Elements skipped" +
+                        (modelElements.Missing == 0 ? "" : Environment.NewLine + modelElements.Missing + " Elements are not in this model any more"),
+                        "Success", MessageBoxButton.OK);
 
                 }
 

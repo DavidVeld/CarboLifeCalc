@@ -463,6 +463,8 @@ namespace CarboLifeUI.UI
             if (selectedMaterial == null)
                 return;
 
+            StoreGeneralProperties();
+
             A1A3Element selectedA1A3Values = selectedMaterial.materialA1A3Properties;
 
             if (selectedA1A3Values == null)
@@ -490,7 +492,6 @@ namespace CarboLifeUI.UI
                         selectedMaterial.Density = selectedMaterial.materialA1A3Properties.Density;
                 }
             }
-            StoreGeneralProperties();
             UpdateMaterialSettings();
 
         }
@@ -499,6 +500,8 @@ namespace CarboLifeUI.UI
         {
             if (selectedMaterial == null)
                 return;
+
+            StoreGeneralProperties();
 
             MaterialTransportPicker materialTransportPicker = new MaterialTransportPicker(selectedMaterial.materiaA4Properties, selectedMaterial);
             materialTransportPicker.ShowDialog();
@@ -512,7 +515,6 @@ namespace CarboLifeUI.UI
 
                 //selectedMaterial.SetProperty("ECI_A4_Settings", materialTransportPicker.Settings);
             }
-            StoreGeneralProperties();
             UpdateMaterialSettings();
         }
 
@@ -520,6 +522,8 @@ namespace CarboLifeUI.UI
         {
             if (selectedMaterial == null)
                 return;
+
+            StoreGeneralProperties();
 
             MaterialConstructionPicker materialConstructionPicker = new MaterialConstructionPicker(selectedMaterial.materialA5Properties);
             materialConstructionPicker.ShowDialog();
@@ -532,7 +536,6 @@ namespace CarboLifeUI.UI
                 selectedMaterial.ECI_A5 = selectedMaterial.materialA5Properties.value;
                 
             }
-            StoreGeneralProperties();
             UpdateMaterialSettings();
         }
 
@@ -541,6 +544,8 @@ namespace CarboLifeUI.UI
         {
             if (selectedMaterial == null)
                 return;
+
+            StoreGeneralProperties();
 
             MaterialEndofLifePicker materialEndofLifePicker = new MaterialEndofLifePicker(selectedMaterial);
             materialEndofLifePicker.ShowDialog();
@@ -552,7 +557,6 @@ namespace CarboLifeUI.UI
                 selectedMaterial.materialC1C4Properties = materialEndofLifePicker.eolProperties;
                 selectedMaterial.ECI_C1C4 = selectedMaterial.materialC1C4Properties.value;
             }
-            StoreGeneralProperties();
             UpdateMaterialSettings();
         }
 
@@ -560,6 +564,8 @@ namespace CarboLifeUI.UI
         {
             if (selectedMaterial == null)
                 return;
+
+            StoreGeneralProperties();
 
             MaterialAdditionalPicker materialAdditionalPicker = new MaterialAdditionalPicker(selectedMaterial.materialDProperties);
             materialAdditionalPicker.ShowDialog();
@@ -571,13 +577,14 @@ namespace CarboLifeUI.UI
                 selectedMaterial.materialDProperties = materialAdditionalPicker.materialDProperties;
                 selectedMaterial.ECI_D = selectedMaterial.materialDProperties.value;
             }
-            StoreGeneralProperties();
             UpdateMaterialSettings();
         }
 
 
         private void btn_Seq_Click(object sender, RoutedEventArgs e)
         {
+            StoreGeneralProperties();
+
             if (selectedMaterial != null)
             {
                 MaterialSequestrationPicker materialSequestrationPicker = new MaterialSequestrationPicker(selectedMaterial.materialSeqProperties);
@@ -591,7 +598,6 @@ namespace CarboLifeUI.UI
                     selectedMaterial.ECI_Seq = selectedMaterial.materialSeqProperties.value;
                 }
             }
-            StoreGeneralProperties();
             UpdateMaterialSettings();
         }
 
@@ -989,6 +995,8 @@ namespace CarboLifeUI.UI
 
         private void btn_FromEPD_Click(object sender, RoutedEventArgs e)
         {
+            StoreGeneralProperties();
+
             if (selectedMaterial != null)
             {
                 MaterialMyEPD epdForm = new MaterialMyEPD(selectedMaterial.Density, txt_EPDLink.Text);
@@ -1027,7 +1035,6 @@ namespace CarboLifeUI.UI
                     }
                 }
             }
-            StoreGeneralProperties();
             UpdateMaterialSettings();
 
         }
@@ -1083,13 +1090,16 @@ namespace CarboLifeUI.UI
                         CarboDatabase db = new CarboDatabase();
                         db = db.DeSerializeXML(templatePath);
 
+                        //Could not be read, and the user has been told.
+                        if (db == null)
+                            return;
+
                         //sync
                         db.SyncMaterials(buffer);
 
                         //save template
-                        db.SerializeXML(templatePath);
-
-                        MessageBox.Show(selectedMaterial.Name + " added to database.");
+                        if (db.SerializeXML(templatePath))
+                            MessageBox.Show(selectedMaterial.Name + " added to database.");
                     }
                     catch(Exception ex)
                     {
@@ -1223,7 +1233,8 @@ namespace CarboLifeUI.UI
                 file.Append(row.ToLine());
             }
 
-            DataExportUtils.WriteCVSFile(file.ToString(), path);
+            if (DataExportUtils.WriteCVSFile(file.ToString(), path) == false)
+                return;
 
             MessageBox.Show(cdb.CarboMaterialList.Count + " material(s) written to:" + Environment.NewLine + path,
                 "Developer export", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1243,7 +1254,8 @@ namespace CarboLifeUI.UI
             {
                 //The result was thrown away, so a refused or failed sync looked identical to a
                 //successful one.
-                bool ok = this.returnedDatabase.SyncCSVMaterials(matImpDia.importedDb, matImpDia.deleteMaterials);
+                CarboDatabase.CsvMaterialImport report;
+                bool ok = this.returnedDatabase.SyncCSVMaterials(matImpDia.importedDb, matImpDia.deleteMaterials, out report);
 
                 if (ok == false)
                 {
@@ -1251,6 +1263,10 @@ namespace CarboLifeUI.UI
                         + "as it was." + Environment.NewLine + Environment.NewLine
                         + "This happens when the file held no readable material rows.",
                         "Import failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                else
+                {
+                    MessageBox.Show(report.Summary(), "Materials imported", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
 
                 ReloadMaterialCategories();

@@ -17,6 +17,10 @@ namespace CarboLifeAPI.Data
         {
             CarboGroupSettings settings = project.RevitImportSettings;
 
+            //One correction each, or one element's would decide for the whole group.
+            foreach (CarboElement element in project.getAllElements)
+                element.Correction = element.Correction ?? "";
+
             Dictionary<string, List<CarboElement>> byKey = new Dictionary<string, List<CarboElement>>();
             List<List<CarboElement>> groups = new List<List<CarboElement>>();
 
@@ -45,7 +49,6 @@ namespace CarboLifeAPI.Data
                 foreach (CarboElement element in group)
                 {
                     CarboGroup.StartImportedGroup(element);
-                    element.Correction = group[0].Correction;
                     element.GroupId = id;
                     project.getAllElements.Add(element);
                 }
@@ -57,8 +60,10 @@ namespace CarboLifeAPI.Data
 
             foreach (CarboGroup group in project.getGroupList)
             {
-                group.getDescription(settings, group.Lines[0].Grade);
-                MatchMaterial(group, project.CarboDatabase);
+                string grade = GradeOf(group);
+
+                group.getDescription(settings, grade);
+                MatchMaterial(group, grade, project.CarboDatabase);
             }
 
             //One buffered write for the whole import, instead of a file operation per candidate.
@@ -67,7 +72,7 @@ namespace CarboLifeAPI.Data
 
         /// <summary>
         /// What decides whether two imported elements share a group. The settings say which of it
-        /// matters; the category, the material and the phase always do.
+        /// matters; the category, the material, the phase and the correction always do.
         ///
         /// CarboProject.belongTogether asks the same question for an update.
         /// </summary>
@@ -78,7 +83,10 @@ namespace CarboLifeAPI.Data
                 element.Category,
                 element.MaterialName,
                 element.isDemolished.ToString(),
-                element.isExisting.ToString()
+                element.isExisting.ToString(),
+
+                //Always: it changes the volume, so elements with another one cannot share a group.
+                element.Correction
             };
 
             if (settings.IncludeSubStructure == true)
@@ -86,9 +94,6 @@ namespace CarboLifeAPI.Data
 
             if (settings.IncludeAdditionalParameter == true)
                 parts.Add(element.AdditionalData);
-
-            if (settings.IncludeCorrectionParameter == true)
-                parts.Add(element.Correction);
 
             if (settings.IncludeGradeParameter == true)
                 parts.Add(element.Grade);
@@ -100,7 +105,15 @@ namespace CarboLifeAPI.Data
             return string.Concat(parts.Select(p => (p == null ? -1 : p.Length) + ":" + p + "|"));
         }
 
-        private static void MatchMaterial(CarboGroup group, CarboDatabase materialData)
+        /// <summary>The grade its elements share. Not that of one of them when they differ.</summary>
+        private static string GradeOf(CarboGroup group)
+        {
+            string grade = group.Lines[0].Grade ?? "";
+
+            return group.Lines.All(e => (e.Grade ?? "") == grade) ? grade : "";
+        }
+
+        private static void MatchMaterial(CarboGroup group, string grade, CarboDatabase materialData)
         {
             CarboElement first = group.AllElements[0];
 
@@ -108,7 +121,7 @@ namespace CarboLifeAPI.Data
             {
                 Name = first.MaterialName,
                 MaterialClass = first.MaterialCategoryName,
-                Grade = first.Grade,
+                Grade = grade,
                 ElementCategory = group.Category,
                 TemplateName = materialData.templateName
             });

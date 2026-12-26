@@ -54,6 +54,83 @@ namespace CarboLifeAPI
         */
 
         /// <summary>
+        /// Reads a settings file. A file that is in use for a moment, by Revit beside the desktop
+        /// program or by a virus scanner, is tried again. A damaged one is kept as .bak.
+        /// </summary>
+        /// <param name="problem">Why it could not be read, for the user; empty when it was read</param>
+        /// <param name="mayReplace">False when the file may still be good, so that nothing is
+        /// written over it</param>
+        /// <returns>Null when it could not be read</returns>
+        public static T ReadSettings<T>(string path, out string problem, out bool mayReplace) where T : class
+        {
+            problem = "";
+            mayReplace = false;
+
+            try
+            {
+                T result = null;
+
+                WhileInUse(() =>
+                {
+                    using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+                        result = new XmlSerializer(typeof(T)).Deserialize(fs) as T;
+                });
+
+                return result;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                problem = "This settings file cannot be read at the moment, so default settings are used for now. "
+                    + "The file is left as it is:" + Environment.NewLine + path
+                    + Environment.NewLine + Environment.NewLine + ex.Message;
+            }
+            catch (Exception ex)
+            {
+                string backup = path + ".bak";
+
+                try
+                {
+                    File.Copy(path, backup, true);
+                    mayReplace = true;
+
+                    problem = "This settings file is damaged and has been reset to defaults:" + Environment.NewLine + path
+                        + Environment.NewLine + Environment.NewLine + "The damaged file is kept as:" + Environment.NewLine + backup;
+                }
+                catch (Exception)
+                {
+                    problem = "This settings file is damaged, so default settings are used for now:" + Environment.NewLine + path;
+                }
+
+                problem += Environment.NewLine + Environment.NewLine + ex.Message;
+            }
+
+            return null;
+        }
+
+        /// <summary>Writes a settings file whole or not at all, and tries again when it is in use.</summary>
+        public static void SaveSettings(string path, object settings)
+        {
+            WhileInUse(() => SaveSafely(path, stream => new XmlSerializer(settings.GetType()).Serialize(stream, settings)));
+        }
+
+        /// <summary>Tries for about a second to get at a file that something else is using.</summary>
+        private static void WhileInUse(Action useFile)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    useFile();
+                    return;
+                }
+                catch (IOException) when (attempt < 10)
+                {
+                    System.Threading.Thread.Sleep(100);
+                }
+            }
+        }
+
+        /// <summary>
         /// Writes a file without ever leaving a half written one in its place. The content is made
         /// in memory, written beside the target, and only then swapped in, so an error or a full
         /// disk part way through leaves the previous file as it was.
@@ -296,8 +373,11 @@ namespace CarboLifeAPI
                     log += "User Mapping file found at: " + expectedMappingPath + Environment.NewLine;
                 }
 
-                settings.Save();
-
+                //Only a change: this runs for every project and every library that is opened, and
+                //each write is a moment in which another program cannot read the file.
+                if (settings.notFromFile == false
+                    && (settings.templatePath != expectedTemplatePath || settings.mappingPath != expectedMappingPath))
+                    settings.Save();
 
                 //Set the path to the template, ONLY when it's the first launch.
                 if(errorMapping == true || errorTemplate == true)

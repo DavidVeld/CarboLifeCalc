@@ -81,6 +81,30 @@ namespace CarboCroc
             return "";
         }
 
+        /// <summary>
+        /// Why the template that was set for this definition cannot be used, or an empty text
+        /// when it can, or when none was set. The default materials are used in its place, which
+        /// gives other results, so the components that calculate with it have to say so.
+        /// </summary>
+        internal static string getSetTemplateProblem()
+        {
+            try
+            {
+                string file = getExpectedTemplatePathFile();
+
+                if (File.Exists(file) == false || getSetTemplatePath("") != "")
+                    return "";
+
+                string wanted = DataExportUtils.IsFileLocked(file) ? "" : " (" + File.ReadAllText(file).Trim() + ")";
+
+                return "The template set for this definition" + wanted + " cannot be used. The default materials are used instead, so the results can differ.";
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
         internal static bool isValidTemplate(string templatePath)
         {
             if (File.Exists(templatePath) == false)

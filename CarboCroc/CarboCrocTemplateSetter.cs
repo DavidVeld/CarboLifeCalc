@@ -70,6 +70,11 @@ namespace CarboCroc
 
                     if (CarboCrocUtils.isValidTemplate(TemplatePath))
                         File.WriteAllText(TemplateSetFilePath, TemplatePath);
+                    else
+                    {
+                        errorMessage = "The template was not set: \"" + TemplatePath + "\" is not a file with materials.";
+                        AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, errorMessage);
+                    }
                 }
                 else
                 {

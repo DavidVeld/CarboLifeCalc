@@ -23,10 +23,10 @@ namespace CarboCroc
 
         // Your selectable list of strings
         private List<string> _options = new List<string>();
-        private List<string> _path = new List<string>();
-        int _lastListCount = 0; // Track last list count to detect changes  
 
-        private int _selectedIndex = 0;
+        //The name and not the place in the list: a file added to the folder moves the places.
+        private string _selectedName = "";
+        private int _savedIndex = -1;
 
         public override Guid ComponentGuid
         {
@@ -51,67 +51,44 @@ namespace CarboCroc
 
             IDictionary<string,string> templates = PathUtils.getTemplateFiles();
 
-            try
+            if (templates == null || templates.Count == 0)
             {
-                if (templates != null && templates.Count > 0)
-                {
-                    if (_lastListCount != templates.Count)
-                    {
-                        _lastListCount = templates.Count;
-                        _options.Clear(); // Clear previous options
-
-                        foreach (var template in templates)
-                        {
-                            _options.Add(template.Key);
-                        }
-
-                        //Reset selection on new list: to the user's own materials, or whatever the
-                        //settings point at. Resetting to position 0 handed back whichever file the
-                        //materials folder listed first, a reference database rather than the
-                        //user materials. See PathUtils.GetDefaultTemplateSelection.
-                        int defaultIndex = _options.IndexOf(PathUtils.GetDefaultTemplateSelection(_options));
-                        _selectedIndex = defaultIndex >= 0 ? defaultIndex : 0;
-                    }
-
-                }
-
-                if (templates.Count == 0)
-                {
-                    AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "No template date loaded.");
-                    return;
-                }
-
-                if (_options.Count == 0)
-                {
-                    AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "No template date loaded.");
-                    return;
-                }
-
-                // Clamp index if needed
-                if (_selectedIndex >= _options.Count)
-                    _selectedIndex = 0;
-            }
-            catch (Exception ex)
-            {
-                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Error loading templates: " + ex.Message);
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "No template data loaded.");
                 return;
             }
 
-            //retreive the template
-            string name = _options[_selectedIndex];
-            string path = "";
+            _options = templates.Keys.ToList();
 
-            if (templates.TryGetValue(name, out path))
+            //A definition saved before the name was kept only has the place in the list.
+            if (_selectedName == "" && _savedIndex >= 0 && _savedIndex < _options.Count)
+                _selectedName = _options[_savedIndex];
 
-                if (File.Exists(path))
-                {
-                    path = path;
-                }
-                else
-                {
-                    path = "";
-                    MessageBox.Show("The Selected Template could not be found");
-                }
+            _savedIndex = -1;
+
+            //Nothing chosen yet: the user's own materials, or whatever the settings point at,
+            //see PathUtils.GetDefaultTemplateSelection.
+            if (_selectedName == "")
+                _selectedName = PathUtils.GetDefaultTemplateSelection(_options) ?? _options[0];
+
+            //The choice is kept when its file is not here, so the definition is right again as
+            //soon as the file is back.
+            string name = _selectedName;
+
+            if (_options.Contains(name) == false)
+            {
+                name = PathUtils.GetDefaultTemplateSelection(_options) ?? _options[0];
+
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning,
+                    "The chosen template \"" + _selectedName + "\" is not in the materials folder. \"" + name + "\" is used instead, so the results can differ.");
+            }
+
+            string path = templates[name];
+
+            if (File.Exists(path) == false)
+            {
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "The template file could not be found: " + path);
+                path = "";
+            }
 
             DA.SetData(0, path);
             DA.SetData(1, name);
@@ -128,15 +105,16 @@ namespace CarboCroc
             // Add Items from list:
             for (int i = 0; i < _options.Count; i++)
             {
-                int index = i;
-                var item = new ToolStripMenuItem(_options[i])
+                string name = _options[i];
+                var item = new ToolStripMenuItem(name)
                 {
-                    Checked = (index == _selectedIndex)
+                    Checked = (name == _selectedName)
                 };
 
                 item.Click += (sender, e) =>
                 {
-                    _selectedIndex = index;
+                    RecordUndoEvent("Select template");
+                    _selectedName = name;
                     ExpireSolution(true);
                 };
 
@@ -148,15 +126,15 @@ namespace CarboCroc
 
         }
 
-        // Optional: Persist selected index (save/restore)
         public override bool Write(GH_IO.Serialization.GH_IWriter writer)
         {
-            writer.SetInt32("SelectedIndex", _selectedIndex);
+            writer.SetString("SelectedName", _selectedName);
             return base.Write(writer);
         }
         public override bool Read(GH_IO.Serialization.GH_IReader reader)
         {
-            _selectedIndex = reader.GetInt32("SelectedIndex");
+            _selectedName = reader.ItemExists("SelectedName") ? reader.GetString("SelectedName") : "";
+            _savedIndex = reader.ItemExists("SelectedIndex") ? reader.GetInt32("SelectedIndex") : -1;
             return base.Read(reader);
         }
         protected override Bitmap Internal_Icon_24x24

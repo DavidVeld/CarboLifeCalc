@@ -128,6 +128,9 @@ namespace CarboLifeAPI
 
             int noVolumeCount = 0;
             int noTagCount = 0;
+            int layeredCount = 0;
+            int firstMaterialCount = 0;
+            int airCount = 0;
 
             // 5. build a CarboElement for every element of an importable type
             foreach (var id in model.AllIds)
@@ -160,6 +163,7 @@ namespace CarboLifeAPI
 
                 // --- material -----------------------------------------------------------------
                 string layerBreakdown = null;
+                List<Layer> layers = null;
                 int matRef;
                 if (materialOf.TryGetValue(id, out matRef))
                 {
@@ -169,6 +173,7 @@ namespace CarboLifeAPI
                         ce.MaterialName = mat.Name;
                         ce.MaterialCategoryName = mat.Category ?? "";
                         layerBreakdown = mat.Breakdown;
+                        layers = mat.Layers;
                     }
                 }
 
@@ -208,8 +213,48 @@ namespace CarboLifeAPI
                 // keep zero-volume rows but leave them out of the calculation rather than corrupting totals
                 ce.includeInCalc = volume > 0;
 
+                if (layers != null && layers.Count > 1 && volume > 0)
+                {
+                    double thickness = layers.Sum(l => l.Thickness);
+
+                    if (thickness > 0)
+                    {
+                        layeredCount++;
+
+                        //The volume is that of the whole build-up, so each layer has its share.
+                        foreach (var layer in layers.Where(l => l.Thickness > 0))
+                        {
+                            CarboElement part = ce.CopyMe();
+                            part.MaterialName = layer.Name;
+                            part.MaterialCategoryName = layer.Category ?? "";
+                            part.Volume = volume * layer.Thickness / thickness;
+                            part.Volume_Total = part.Volume;
+
+                            if (layer.IsAir)
+                            {
+                                part.includeInCalc = false;
+                                airCount++;
+                            }
+
+                            result.Add(part);
+                        }
+
+                        continue;
+                    }
+
+                    if (layers.Select(l => l.Name).Distinct().Count() > 1)
+                        firstMaterialCount++;
+                }
+
                 result.Add(ce);
             }
+
+            if (layeredCount > 0)
+                Warnings.Add(layeredCount + " element(s) with layers were split by layer thickness, one volume for each material.");
+            if (airCount > 0)
+                Warnings.Add(airCount + " air layer(s) or layer(s) without a material were imported with includeInCalc = false.");
+            if (firstMaterialCount > 0)
+                Warnings.Add(firstMaterialCount + " element(s) have several materials and the file does not say how much of each. Their whole volume has the first material, check these: the materials are in Additional Data.");
 
             if (noVolumeCount > 0)
                 Warnings.Add(noVolumeCount + " element(s) had no volume quantity and were imported with includeInCalc = false. Re-export the IFC with base quantities enabled.");
@@ -230,6 +275,41 @@ namespace CarboLifeAPI
             public string Name;
             public string Category;
             public string Breakdown;
+            /// <summary>The parts of a set of materials, null for one material.</summary>
+            public List<Layer> Layers;
+        }
+
+        private class Layer
+        {
+            public string Name;
+            public string Category;
+            public double Thickness;    //mm, 0 when the file does not give it
+            public bool IsAir;
+
+            public Layer(string name, string category, double thickness)
+            {
+                Name = string.IsNullOrEmpty(name) ? "Unnamed" : name;
+                Category = category;
+                Thickness = thickness;
+            }
+        }
+
+        /// <summary>Whether a layer with this name is an air gap.</summary>
+        private static bool IsAirName(string name)
+        {
+            switch ((name ?? "").Trim().ToUpperInvariant())
+            {
+                case "":
+                case "AIR":
+                case "AIR GAP":
+                case "AIR SPACE":
+                case "AIR LAYER":
+                case "CAVITY":
+                case "AIR CAVITY":
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         private MaterialResult ResolveMaterial(IfcModel m, int id, Units units, HashSet<int> visited)
@@ -256,58 +336,58 @@ namespace CarboLifeAPI
 
                 case "IFCMATERIALLAYERSET":
                 {
-                    var parts = new List<KeyValuePair<string, double>>(); // name, thickness(mm)
+                    var parts = new List<Layer>();
                     foreach (var layerId in GetRefs(a, 0))                 // MaterialLayers
                     {
                         var la = m.Attrs(layerId);
                         int subMat = GetRef(la, 0);                        // IfcMaterialLayer.Material
                         double thick; GetNum(la, 1, out thick);            // LayerThickness (length units)
                         thick = thick * units.LengthToM * 1000.0;          // -> mm for display
-                        string nm = null;
+                        MaterialResult sub = null;
                         if (subMat > 0)
-                        {
-                            var sub = ResolveMaterial(m, subMat, units, visited);
-                            if (sub != null) nm = sub.Name;
-                        }
+                            sub = ResolveMaterial(m, subMat, units, new HashSet<int>(visited));
+
+                        string nm = sub != null ? sub.Name : null;
+                        bool isAir = IsAirName(nm);
                         if (string.IsNullOrEmpty(nm)) nm = AsString(GetAttr(la, 3)) ?? "Air/Unnamed"; // layer Name
-                        parts.Add(new KeyValuePair<string, double>(nm, thick));
+                        parts.Add(new Layer(nm, sub != null ? sub.Category : null, thick) { IsAir = isAir });
                     }
                     return SummariseParts(parts);
                 }
 
                 case "IFCMATERIALCONSTITUENTSET":
                 {
-                    var parts = new List<KeyValuePair<string, double>>();
+                    var parts = new List<Layer>();
                     foreach (var conId in GetRefs(a, 2))                   // MaterialConstituents
                     {
                         var ca = m.Attrs(conId);
-                        var sub = ResolveMaterial(m, GetRef(ca, 2), units, visited); // IfcMaterialConstituent.Material
+                        var sub = ResolveMaterial(m, GetRef(ca, 2), units, new HashSet<int>(visited)); // IfcMaterialConstituent.Material
                         string nm = sub != null ? sub.Name : AsString(GetAttr(ca, 0));
-                        parts.Add(new KeyValuePair<string, double>(nm ?? "Unnamed", 0));
+                        parts.Add(new Layer(nm, sub != null ? sub.Category : null, 0));
                     }
                     return SummariseParts(parts);
                 }
 
                 case "IFCMATERIALPROFILESET":
                 {
-                    var parts = new List<KeyValuePair<string, double>>();
+                    var parts = new List<Layer>();
                     foreach (var profId in GetRefs(a, 2))                  // MaterialProfiles
                     {
                         var pa = m.Attrs(profId);
-                        var sub = ResolveMaterial(m, GetRef(pa, 3), units, visited); // IfcMaterialProfile.Material
+                        var sub = ResolveMaterial(m, GetRef(pa, 3), units, new HashSet<int>(visited)); // IfcMaterialProfile.Material
                         string nm = sub != null ? sub.Name : AsString(GetAttr(pa, 0));
-                        parts.Add(new KeyValuePair<string, double>(nm ?? "Unnamed", 0));
+                        parts.Add(new Layer(nm, sub != null ? sub.Category : null, 0));
                     }
                     return SummariseParts(parts);
                 }
 
                 case "IFCMATERIALLIST":                                    // IFC2x3
                 {
-                    var parts = new List<KeyValuePair<string, double>>();
+                    var parts = new List<Layer>();
                     foreach (var matId in GetRefs(a, 0))                   // Materials
                     {
-                        var sub = ResolveMaterial(m, matId, units, visited);
-                        if (sub != null) parts.Add(new KeyValuePair<string, double>(sub.Name ?? "Unnamed", 0));
+                        var sub = ResolveMaterial(m, matId, units, new HashSet<int>(visited));
+                        if (sub != null) parts.Add(new Layer(sub.Name, sub.Category, 0));
                     }
                     return SummariseParts(parts);
                 }
@@ -327,26 +407,26 @@ namespace CarboLifeAPI
             }
         }
 
-        private static MaterialResult SummariseParts(List<KeyValuePair<string, double>> parts)
+        private static MaterialResult SummariseParts(List<Layer> parts)
         {
             if (parts.Count == 0) return null;
 
             // primary = thickest layer if thicknesses are known, otherwise the first part
-            KeyValuePair<string, double> primary = parts[0];
-            bool haveThickness = parts.Any(p => p.Value > 0);
+            Layer primary = parts[0];
+            bool haveThickness = parts.Any(p => p.Thickness > 0);
             if (haveThickness)
-                primary = parts.OrderByDescending(p => p.Value).First();
+                primary = parts.OrderByDescending(p => p.Thickness).First();
 
             var sb = new StringBuilder("Layers: ");
             for (int i = 0; i < parts.Count; i++)
             {
                 if (i > 0) sb.Append(" | ");
-                sb.Append(parts[i].Key);
-                if (parts[i].Value > 0)
-                    sb.Append(' ').Append(parts[i].Value.ToString("0.#", CultureInfo.InvariantCulture)).Append("mm");
+                sb.Append(parts[i].Name);
+                if (parts[i].Thickness > 0)
+                    sb.Append(' ').Append(parts[i].Thickness.ToString("0.#", CultureInfo.InvariantCulture)).Append("mm");
             }
 
-            return new MaterialResult { Name = primary.Key, Breakdown = sb.ToString() };
+            return new MaterialResult { Name = primary.Name, Category = primary.Category, Breakdown = sb.ToString(), Layers = parts };
         }
 
         // ====================================================================================
@@ -465,9 +545,10 @@ namespace CarboLifeAPI
                 {
                     string unitType = AsEnum(GetAttr(a, 1));
                     double prefix = PrefixFactor(AsEnum(GetAttr(a, 2)));
+                    // The prefix belongs to the metre: MILLI with CUBIC_METRE is a cubic millimetre.
                     if (unitType == "LENGTHUNIT") u.LengthToM = prefix;          // metre base = 1
-                    else if (unitType == "AREAUNIT") { u.AreaToM2 = prefix; areaSet = true; }
-                    else if (unitType == "VOLUMEUNIT") { u.VolumeToM3 = prefix; volumeSet = true; }
+                    else if (unitType == "AREAUNIT") { u.AreaToM2 = prefix * prefix; areaSet = true; }
+                    else if (unitType == "VOLUMEUNIT") { u.VolumeToM3 = prefix * prefix * prefix; volumeSet = true; }
                 }
                 else if (t == "IFCCONVERSIONBASEDUNIT")
                 {

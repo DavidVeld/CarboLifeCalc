@@ -29,6 +29,18 @@ namespace CarboLifeUI.UI
         public string sourcePath;
         public CarboDatabase projectDatabase;
         private CarboDatabase templateDatabase;
+
+        //What this window changed in the library since it was read or saved. Only this is written,
+        //into the file as it is by then: another user may have added to it in the meantime.
+        private readonly HashSet<string> changedMaterials = new HashSet<string>();
+        private readonly HashSet<string> deletedMaterials = new HashSet<string>();
+        private bool replacedLibrary;
+
+        private bool LibraryChanged
+        {
+            get { return replacedLibrary || changedMaterials.Count > 0 || deletedMaterials.Count > 0; }
+        }
+
         public SyncMaterialsWindow(CarboDatabase returnedDatabase)
         {
             this.projectDatabase = returnedDatabase;
@@ -47,10 +59,9 @@ namespace CarboLifeUI.UI
             
             UpdateCombobox();
             cbb_DataBases.Text = "Template";
-            setPath();
 
             refreshProjectMaterials();
-            loadTemplateMaterials();
+            OpenLibrary(PathOf("Template"));
 
            // UpdateCombobox();
         }
@@ -71,22 +82,104 @@ namespace CarboLifeUI.UI
 
          }
 
-        private void loadTemplateMaterials()
+        /// <summary>
+        /// Reads a library and shows it. When it cannot be read, the library that was open stays
+        /// open, list and file both.
+        /// </summary>
+        private bool OpenLibrary(string path)
         {
-            try
+            if (File.Exists(path) == false)
             {
-                if (File.Exists(sourcePath))
-                {
-                    templateDatabase = new CarboDatabase();
-                    CarboDatabase buffer = new CarboDatabase();
-                    templateDatabase = buffer.DeSerializeXML(sourcePath).Copy();
-                }
-                refreshTemplateMaterials();
+                System.Windows.MessageBox.Show("This library cannot be found: " + Environment.NewLine + path);
+                return false;
             }
-            catch
-            {
 
+            //Null when it cannot be read, and then the user has been told.
+            CarboDatabase opened = new CarboDatabase().DeSerializeXML(path);
+
+            if (opened == null)
+                return false;
+
+            UseLibrary(opened, path);
+            return true;
+        }
+
+        private void UseLibrary(CarboDatabase library, string path)
+        {
+            templateDatabase = library;
+            sourcePath = path;
+
+            changedMaterials.Clear();
+            deletedMaterials.Clear();
+            replacedLibrary = false;
+
+            refreshTemplateMaterials();
+        }
+
+        /// <summary>Writes what was changed here into the library file.</summary>
+        /// <returns>False when it was not written, and then the user has been told</returns>
+        private bool SaveLibrary()
+        {
+            if (LibraryIsOpen() == false)
+                return false;
+
+            CarboDatabase library = templateDatabase;
+
+            if (replacedLibrary == false)
+            {
+                library = File.Exists(sourcePath) ? new CarboDatabase().DeSerializeXML(sourcePath) : null;
+
+                if (library == null)
+                {
+                    System.Windows.MessageBox.Show("The library was not saved, because its file cannot be read at the moment: "
+                        + Environment.NewLine + sourcePath);
+                    return false;
+                }
+
+                foreach (string name in deletedMaterials)
+                    library.deleteMaterial(name);
+
+                CarboDatabase changed = new CarboDatabase();
+
+                foreach (CarboMaterial cm in templateDatabase.CarboMaterialList)
+                {
+                    if (changedMaterials.Contains(cm.Name))
+                        changed.AddMaterial(cm.DeepClone());
+                }
+
+                library.SyncMaterials(changed);
             }
+
+            if (library.SerializeXML(sourcePath) == false)
+                return false;
+
+            UseLibrary(library, sourcePath);
+            return true;
+        }
+
+        /// <summary>Offers to save the changes before another library is opened.</summary>
+        /// <returns>False when the user wants to stay with this library</returns>
+        private bool MayLeaveLibrary()
+        {
+            if (LibraryChanged == false)
+                return true;
+
+            MessageBoxResult answer = System.Windows.MessageBox.Show("Do you want to save the changes to this library first?"
+                + Environment.NewLine + sourcePath, "Library changed", MessageBoxButton.YesNoCancel);
+
+            if (answer == MessageBoxResult.Yes)
+                return SaveLibrary();
+
+            return answer == MessageBoxResult.No;
+        }
+
+        private bool LibraryIsOpen()
+        {
+            if (templateDatabase != null)
+                return true;
+
+            System.Windows.MessageBox.Show("No library is open. Choose one from the list first.");
+            return false;
         }
 
         private void refreshTemplateMaterials()
@@ -135,9 +228,11 @@ namespace CarboLifeUI.UI
 
         private void Btn_Accept_Click(object sender, RoutedEventArgs e)
         {
-            isAccepted = true;
+            //The library file is only written when it was changed here.
+            if (LibraryChanged && SaveLibrary() == false)
+                return;
 
-            templateDatabase.SerializeXML(sourcePath);
+            isAccepted = true;
 
             this.Close();
         }
@@ -150,6 +245,9 @@ namespace CarboLifeUI.UI
 
         private void btn_SyncTo_Click(object sender, RoutedEventArgs e)
         {
+            if (LibraryIsOpen() == false)
+                return;
+
             if (liv_CurrentMaterials.SelectedItems.Count > 0)
             {
                 try
@@ -168,6 +266,9 @@ namespace CarboLifeUI.UI
                                 buffer.AddMaterial(cm);
                         }
                         templateDatabase.SyncMaterials(buffer);
+
+                        foreach (CarboMaterial cm in buffer.CarboMaterialList)
+                            changedMaterials.Add(cm.Name);
                     }
                 }
                 catch (Exception ex)
@@ -186,7 +287,6 @@ namespace CarboLifeUI.UI
 
         private void btn_OpenFrom_Click(object sender, RoutedEventArgs e)
         {
-            string name = "";
             try
             { 
 
@@ -196,19 +296,12 @@ namespace CarboLifeUI.UI
                 {
                     FileInfo finfo = new FileInfo(libraryToOpenPath);
 
-                    name = libraryToOpenPath;
-                    CarboDatabase userprojects = new CarboDatabase();
-
-                    CarboDatabase buffer = userprojects.DeSerializeXML(name);
-
-                    if (buffer != null)
+                    if (MayLeaveLibrary() && OpenLibrary(libraryToOpenPath))
                     {
-                        templateDatabase = buffer;
+                        cbb_DataBases.Items.Add(libraryToOpenPath);
+                        cbb_DataBases.Text = libraryToOpenPath;
+                        openLibraryName = libraryToOpenPath;
                     }
-
-                    cbb_DataBases.Items.Add(name);
-                    cbb_DataBases.Text = name;
-                    setPath();
                 }
                 else
                 {
@@ -259,6 +352,16 @@ namespace CarboLifeUI.UI
             refreshProjectMaterials();
         }
 
+        private bool DeleteFromLibrary(string name)
+        {
+            if (templateDatabase.deleteMaterial(name) == false)
+                return false;
+
+            changedMaterials.Remove(name);
+            deletedMaterials.Add(name);
+            return true;
+        }
+
         private void btn_Delete_Click(object sender, RoutedEventArgs e)
         {
                 bool deletedSucces = false;
@@ -272,7 +375,7 @@ namespace CarboLifeUI.UI
 
                     if (cm != null)
                     {
-                        deletedSucces = templateDatabase.deleteMaterial(cm.Name);
+                        deletedSucces = DeleteFromLibrary(cm.Name);
 
                         if (deletedSucces == true)
                             count++;
@@ -291,7 +394,7 @@ namespace CarboLifeUI.UI
                     try
                     {
                         CarboMaterial cm = liv_TemplateMaterials.SelectedItems[i-1] as CarboMaterial;
-                        deletedSucces = templateDatabase.deleteMaterial(cm.Name);
+                        deletedSucces = DeleteFromLibrary(cm.Name);
 
                         if (deletedSucces == true)
                             count++;
@@ -325,6 +428,9 @@ namespace CarboLifeUI.UI
 
         private void btn_Replace_Click(object sender, RoutedEventArgs e)
         {
+            if (LibraryIsOpen() == false)
+                return;
+
             try
             {
                 MessageBoxResult result = System.Windows.MessageBox.Show("Do you want to replace all materials in the template with project materials?", "Warning", MessageBoxButton.YesNo);
@@ -337,9 +443,8 @@ namespace CarboLifeUI.UI
 
                     if(buffer.CarboMaterialList.Count == projectDatabase.CarboMaterialList.Count)
                     {
-                        templateDatabase.CarboMaterialList.Clear();
-                        templateDatabase.CarboMaterialList = new List<CarboMaterial>();
                         templateDatabase = buffer;
+                        replacedLibrary = true;
                     }    
                 }
             }
@@ -394,50 +499,46 @@ namespace CarboLifeUI.UI
 
             }
         }
+        private string openLibraryName = "Template";
+
         private void cbb_DataBases_DropDownClosed(object sender, EventArgs e)
         {
-            setPath();
-            loadTemplateMaterials();
+            string selectedItem = cbb_DataBases.Text;
+            string path = PathOf(selectedItem);
+
+            //Closed on the library that is open already: reading it again would drop the changes.
+            if (path == sourcePath)
+                return;
+
+            if (MayLeaveLibrary() && OpenLibrary(path))
+                openLibraryName = selectedItem;
+            else
+                cbb_DataBases.Text = openLibraryName;
         }
 
-        private void setPath()
+        private static string PathOf(string listedLibrary)
         {
-            string selectedItem = cbb_DataBases.Text;
-            sourcePath = "";
+            //A file the user opened or saved is listed by its path.
+            if (File.Exists(listedLibrary))
+                return listedLibrary;
 
-            if (File.Exists(selectedItem))
-            {
-                //This is a project file
-                sourcePath = selectedItem;
-            }
-            else if(selectedItem == "Template")
-            {
-                // This is the template use build-in path:
-                //sourcePath = Utils.getAssemblyPath() + "\\db\\UserMaterials.cxml";
-                sourcePath = PathUtils.getTemplateFile();
-            }
-            else
-            {
-                //this is an online material:
-                sourcePath = PathUtils.getDownloadedPath() + selectedItem + ".cxml";
-            }
+            if (listedLibrary == "Template")
+                return PathUtils.getTemplateFile();
 
-            if(!(File.Exists(sourcePath)))
-            {
-                System.Windows.MessageBox.Show("There was an error loading file: " + Environment.NewLine + sourcePath);
-            }
+            //this is an online material:
+            return PathUtils.getDownloadedPath() + listedLibrary + ".cxml";
         }
 
         private void btn_Save_Click(object sender, RoutedEventArgs e)
         {
-            if(File.Exists(sourcePath))
-                templateDatabase.SerializeXML(sourcePath);
-            else
-                System.Windows.MessageBox.Show("There was an error saving to file: " + Environment.NewLine + sourcePath);
+            SaveLibrary();
         }
 
         private void btn_ReplaceProject_Click(object sender, RoutedEventArgs e)
         {
+            if (LibraryIsOpen() == false)
+                return;
+
             try
             {
                 MessageBoxResult result = System.Windows.MessageBox.Show("Do you want to replace all materials in the PROJECT with template materials?", "Warning", MessageBoxButton.YesNo);
@@ -473,10 +574,14 @@ namespace CarboLifeUI.UI
             var path = saveFileDialog.ShowDialog();
             if (saveFileDialog.FileName != "")
             {
-                templateDatabase.SerializeXML(saveFileDialog.FileName);
+                if (LibraryIsOpen() == false || templateDatabase.SerializeXML(saveFileDialog.FileName) == false)
+                    return;
+
+                UseLibrary(templateDatabase, saveFileDialog.FileName);
+
                 cbb_DataBases.Items.Add(saveFileDialog.FileName);
                 cbb_DataBases.Text = saveFileDialog.FileName;
-                setPath();
+                openLibraryName = saveFileDialog.FileName;
             }
         }
     }

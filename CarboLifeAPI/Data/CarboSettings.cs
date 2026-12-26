@@ -82,42 +82,51 @@ namespace CarboLifeAPI.Data
         {
             string mySettingsPath = PathUtils.getSettingsFilePath();
 
-            if (File.Exists(mySettingsPath))
-            {
-                try
-                {
-                    XmlSerializer ser = new XmlSerializer(typeof(CarboSettings));
-                    CarboSettings buffer;
-
-                    using (FileStream fs = new FileStream(mySettingsPath, FileMode.Open, FileAccess.Read, FileShare.Read))
-                    {
-                        buffer = ser.Deserialize(fs) as CarboSettings;
-                    }
-
-                    if (buffer.defaultCarboGroupSettings.rcQuantityMap.Count == 0)
-                    {
-                        buffer.defaultCarboGroupSettings.rcQuantityMap = getCurrentRCMap();
-                    }
-
-                    return buffer;
-                }
-                catch (Exception ex)
-                {
-                    System.Windows.MessageBox.Show(
-                        "Settings file could not be loaded and will be reset to defaults.\n\nDetails: " + ex.Message);
-
-                    CarboSettings newSettings = new CarboSettings();
-                    newSettings.SerializeXML();
-                    return newSettings;
-                }
-            }
-            else
+            if (File.Exists(mySettingsPath) == false)
             {
                 CarboSettings newsettings = new CarboSettings();
                 newsettings.SerializeXML();
                 return newsettings;
             }
+
+            string problem;
+            bool mayReplace;
+            CarboSettings buffer = PathUtils.ReadSettings<CarboSettings>(mySettingsPath, out problem, out mayReplace);
+
+            if (buffer != null)
+            {
+                if (buffer.defaultCarboGroupSettings.rcQuantityMap.Count == 0)
+                {
+                    buffer.defaultCarboGroupSettings.rcQuantityMap = getCurrentRCMap();
+                }
+
+                return buffer;
+            }
+
+            CarboSettings defaults = new CarboSettings();
+            defaults.notFromFile = mayReplace == false;
+
+            if (mayReplace)
+                defaults.SerializeXML();
+
+            //Said once: the settings are read for every project and every library that is opened.
+            if (warnedAbout != problem)
+            {
+                warnedAbout = problem;
+                System.Windows.MessageBox.Show(problem, "Settings", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+
+            return defaults;
         }
+
+        private static string warnedAbout = "";
+
+        /// <summary>
+        /// Defaults that stand in for a file that could not be read. Saving them would wipe the
+        /// user's own settings.
+        /// </summary>
+        internal bool notFromFile;
+
         public bool SerializeXML(string path = "")
         {
             string mySettingsPath = "";
@@ -127,18 +136,21 @@ namespace CarboLifeAPI.Data
             else
                 mySettingsPath = path;
 
+            if (path == "" && notFromFile)
+            {
+                System.Windows.MessageBox.Show("These settings are not saved, because the settings file could not be read "
+                    + "and saving would replace it. Close this window and try again.", "Settings",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+
             try
             {
                 string settingsDir = Path.GetDirectoryName(mySettingsPath);
                 if (!string.IsNullOrEmpty(settingsDir) && !Directory.Exists(settingsDir))
                     Directory.CreateDirectory(settingsDir);
 
-                XmlSerializer ser = new XmlSerializer(typeof(CarboSettings));
-
-                using (FileStream fs = new FileStream(mySettingsPath, FileMode.Create))
-                {
-                    ser.Serialize(fs, this);
-                }
+                PathUtils.SaveSettings(mySettingsPath, this);
                 return true;
 
             }

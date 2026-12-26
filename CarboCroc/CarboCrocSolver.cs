@@ -49,6 +49,10 @@ namespace CarboCroc
 
             //string path = "";
             string templatePath = CarboCrocUtils.getSetTemplatePath("");
+            string templateProblem = CarboCrocUtils.getSetTemplateProblem();
+
+            if (templateProblem != "")
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, templateProblem);
 
             double uncertainty = CarboCrocProcess.UncertaintyNotSupplied;
             bool okUncertainty = DA.GetData(2, ref uncertainty);

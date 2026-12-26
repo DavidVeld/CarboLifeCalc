@@ -72,13 +72,27 @@ namespace CarboLifeAPI.Data
 
         }
 
+        /// <summary>
+        /// A copy with its own transport settings, for a dialog to edit without touching the
+        /// original until the edit is accepted.
+        /// </summary>
+        public CarboC1C4Properties Copy()
+        {
+            CarboC1C4Properties copy = (CarboC1C4Properties)this.MemberwiseClone();
+
+            copy.c2Properties = c2Properties != null ? c2Properties.Copy() : new CarboA4Properties();
+
+            return copy;
+        }
+
         public void calculate()
         {
             string calcResult = "";
            
             //Calculate total nr of trips;
             //C1
-            c1Value = c1BaseValue * c1density;
+            //kgCO₂e per m² over kg per m². No weight given means no demolition.
+            c1Value = c1density > 0 ? c1BaseValue / c1density : 0;
 
             double c4incResult = c4incfV * (c4incfP / 100);
             double c4lanfResult = c4landfV * (c4landfP / 100);
@@ -97,7 +111,7 @@ namespace CarboLifeAPI.Data
                 {
                     calcResult += "[C1] Demolition carbon cost: " + System.Environment.NewLine;
                    // calcResult += System.Environment.NewLine;
-                    calcResult += c1BaseValue + "kgCO₂e/m2 x " + c1density + "kg/m2 = " + c4incResult + " kgCO₂/kg " + System.Environment.NewLine;
+                    calcResult += c1BaseValue + " kgCO₂e/m2 / " + c1density + " kg/m2 = " + c1Value + " kgCO₂/kg " + System.Environment.NewLine;
                     calcResult += System.Environment.NewLine;
                 }
 
@@ -143,7 +157,7 @@ namespace CarboLifeAPI.Data
                 calcResult += "Total costs are: " + c1Value + " + " + c2Value + " + " + c3Value + " + " + c4value + " + " + other + System.Environment.NewLine;
                 calcResult += "= " + costTotal + " kgCO₂/kg " + System.Environment.NewLine;
                 
-                if(c1Value > 1 && c4value > 1)
+                if(c1Value > 0 && c4value > 0)
                 {
                     calcResult += System.Environment.NewLine;
                     calcResult += "WARNING, YOUR EOL CALCULATION SHOWS A C1 AND A C4 VALUE, ONLY ONE CAN BE USED OTHERWISE DEMOLITION WILL BE COUNTED DOUBLE" + System.Environment.NewLine;

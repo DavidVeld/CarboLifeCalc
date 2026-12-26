@@ -34,6 +34,12 @@ namespace CarboLifeUI.UI
         public bool isAccepted;
         public double convertionFact;
 
+        /// <summary>What the profile takes off the concrete, for the caller to give to its group.</summary>
+        public string correction;
+
+        /// <summary>Whether the numbers on screen come from what is in the boxes now.</summary>
+        private bool isCalculated;
+
         public ProfileWindow(CarboDatabase materialDatabase, CarboGroup myConcreteGroup)
         {
             isAccepted = false;
@@ -69,6 +75,13 @@ namespace CarboLifeUI.UI
             if(cbb_ProfileMaterial.Items.Count <= 0)
             {
                 MessageBox.Show("No rebar or steel materials found in database, please create one and try again");
+            }
+
+            //Without a list of profiles LoadProfiles has said so.
+            if (cbb_ProfileMaterial.Items.Count <= 0 || cbb_Profile.Items.Count <= 0)
+            {
+                this.Close();
+                return;
             }
 
             cbb_Profile.SelectedItem = cbb_Profile.Items[0];
@@ -118,6 +131,8 @@ namespace CarboLifeUI.UI
             double volume = CarboLifeAPI.Utils.ConvertMeToDouble(txt_Volume.Text);
             double thickness = CarboLifeAPI.Utils.ConvertMeToDouble(txt_Thickness.Text);
 
+            isCalculated = false;
+
             if (cbb_ProfileMaterial != null &&  cbb_Profile != null)
             {
 
@@ -125,7 +140,7 @@ namespace CarboLifeUI.UI
                 Profile selectedProfile = profileList.Find(x=> x.name.Contains(cbb_Profile.Text));
 
 
-                if (material != null && txt_Volume.Text != "" && thickness != 0 && selectedProfile != null)
+                if (material != null && volume > 0 && thickness > 0 && selectedProfile != null)
                 {
                     //=J13+((D13-K13)/1000)
                     //=Constsnt+((Thickness-ProfileHeight)/1000)
@@ -142,6 +157,7 @@ namespace CarboLifeUI.UI
 
                     convertionFact = (conVolPerM2 * area) / volume;
                     lbl_CalcCon.Content = Math.Round(conVolPerM2,2) + " m³/m² x " + Math.Round(area,2) + " m² Convertion = *" + Math.Round(convertionFact,2);
+                    isCalculated = convertionFact > 0;
                     lbl_CalcSteel.Content = Math.Round(stlWeightPerM2,2) + " kg/m² x " + Math.Round(area,2) + " m²";
 
                 }
@@ -150,13 +166,19 @@ namespace CarboLifeUI.UI
 
         private void Btn_Accept_Click(object sender, RoutedEventArgs e)
         {
+            if (isCalculated == false)
+            {
+                MessageBox.Show("There is no result to use. The group needs a volume, and the slab a thickness that suits the profile.",
+                    "Metal deck", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
             isAccepted = true;
             CarboMaterial material = materials.GetExcactMatch(cbb_ProfileMaterial.Text);
 
             //concreteGroup.Volume = Utils.ConvertMeToDouble(txt_ConcreteVolume.Text);
             //Parsed back by StringToFormula, so it must be written invariant.
-            concreteGroup.Correction = "*" + Math.Round(convertionFact, 3).ToString(CultureInfo.InvariantCulture);
-            concreteGroup.Description += " - Corrected volume";
+            correction = "*" + Math.Round(convertionFact, 3).ToString(CultureInfo.InvariantCulture);
 
             profileGroup.Volume = Utils.ConvertMeToDouble(txt_SteelVolume.Text);
             profileGroup.Description = cbb_Profile.Text;

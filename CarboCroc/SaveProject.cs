@@ -82,9 +82,8 @@ namespace CarboCroc
                         CarboProject project = provided_as_goo.Value as CarboProject;
                         if (project != null && saveme == true)
                         {
-                            project.SerializeXML(path);
-                            errorMessage = "Project saved to " + path;
-                            ok = true;
+                            ok = project.SerializeXML(path);
+                            errorMessage = ok ? "Project saved to " + path : "Project not saved to " + path;
                         }
                         else
                         {

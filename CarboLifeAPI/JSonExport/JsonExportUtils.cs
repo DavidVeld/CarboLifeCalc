@@ -417,6 +417,19 @@ namespace CarboLifeAPI
             addMeta(lcaxProject.MetaData, "a5GlobalTCo2e", carboProject.A5Global);
             addMeta(lcaxProject.MetaData, "b6b7GlobalTCo2e", carboProject.b675Global);
             addMeta(lcaxProject.MetaData, "c1GlobalTCo2e", carboProject.C1Global);
+            addMeta(lcaxProject.MetaData, "includesMixAndAdditional", carboProject.calculateAdd);
+            addMeta(lcaxProject.MetaData, "includesSubstructure", carboProject.calculateSubStructure);
+
+            if (carboProject.energyProperties != null)
+            {
+                addMeta(lcaxProject.MetaData, "electricityUsedKwhPerYear", carboProject.energyProperties.ElectricityUsedPerYear);
+                addMeta(lcaxProject.MetaData, "electricityGeneratedKwhPerYear", carboProject.energyProperties.ElectricitygeneratedPerYear);
+                addMeta(lcaxProject.MetaData, "waterUsedM3PerYear", carboProject.energyProperties.WaterUsedPerYear);
+                addMeta(lcaxProject.MetaData, "electricityKgCo2ePerKwh", carboProject.energyProperties.CO2CostPerkWh);
+                addMeta(lcaxProject.MetaData, "waterKgCo2ePerM3", carboProject.energyProperties.CO2CostPerm3);
+                addMeta(lcaxProject.MetaData, "decarbonisationPercentPerYear", carboProject.energyProperties.decabornisationFactor);
+            }
+
             addMeta(lcaxProject.MetaData, "sequestrationHandling",
                 "Sequestration and the mix allowance have no life cycle stage of their own in LCAx. "
                 + "Both are inside the total the application reports, so both are carried in gwp a1a3; "
@@ -945,8 +958,10 @@ namespace CarboLifeAPI
         /// into gwp a1a3 with a copy of its own under gwp_bio. Reading back therefore subtracts
         /// gwp_bio from a1a3 and puts it in the sequestration field, or the credit would be
         /// counted twice. The mix allowance has no life cycle stage of its own in LCAx, so it
-        /// cannot be separated out again and stays inside a1a3: a round trip through LCAx moves
-        /// that number rather than losing it.
+        /// comes from the metadata this application writes. A file from another tool has none.
+        ///
+        /// What the import adds up to is compared with the total in the file, and both are shown
+        /// when they differ.
         /// </remarks>
         public static LcaxImportResult ImportLCAx(string path)
         {
@@ -1044,11 +1059,17 @@ namespace CarboLifeAPI
             readLcaxGlobal(lcaxFile, "a0GlobalTCo2e", v => result.A0Global = (v * 1000) / quantityDivisor);
             readLcaxGlobal(lcaxFile, "socialCostPerTonne", v => result.SocialCost = v);
 
-            //The A5, C1 and B6-B7 globals are not stored: the calculation derives them from the
-            //floor area, the demolition area and the energy figures every time it runs, so
-            //anything put here would be overwritten a moment later. A file from another tool
-            //carries none of those inputs, and those globals will read as zero until they are
-            //entered.
+            readLcaxGlobal(lcaxFile, "giaNewM2", v => result.AreaNew = v);
+            readLcaxGlobal(lcaxFile, "demolishedAreaM2", v => result.demoArea = v);
+
+            //The A5 and C1 globals are worked out from these areas every time, so what comes back
+            //is the rate per m2 behind the figure in the file.
+            if (result.calculateA5 && result.AreaNew > 0)
+                readLcaxGlobal(lcaxFile, "a5GlobalTCo2e", v => result.A5AreaFactor = v * 1000 / quantityDivisor / result.AreaNew);
+            if (result.calculateC && result.demoArea > 0)
+                readLcaxGlobal(lcaxFile, "c1GlobalTCo2e", v => result.C1Factor = v * 1000 / quantityDivisor / result.demoArea);
+
+            readLcaxEnergy(lcaxFile, result, report);
 
             if (lcaxFile.Assemblies == null || lcaxFile.Assemblies.Count == 0)
             {
@@ -1090,8 +1111,11 @@ namespace CarboLifeAPI
                     continue;
                 }
 
-                List<CarboElement> elements = new List<CarboElement>();
-                CarboMaterial groupMaterial = null;
+                //One group per material: an assembly from another tool is a build-up, concrete with
+                //its reinforcement and insulation, and a group is calculated with one material.
+                List<KeyValuePair<CarboMaterial, List<CarboElement>>> layers =
+                    new List<KeyValuePair<CarboMaterial, List<CarboElement>>>();
+                int elementsRead = 0;
 
                 foreach (KeyValuePair<string, Product> productEntry in assembly.Products)
                 {
@@ -1128,7 +1152,7 @@ namespace CarboLifeAPI
 
                     CarboElement element = new CarboElement();
 
-                    element.Id = nextElementId(product, elements.Count);
+                    element.Id = nextElementId(product, elementsRead);
                     element.Name = string.IsNullOrWhiteSpace(product.Name) ? productEntry.Key : product.Name;
                     element.GUID = product.Id == null ? "" : product.Id;
                     element.Category = string.IsNullOrWhiteSpace(assembly.Comment) ? assembly.Name : assembly.Comment;
@@ -1148,46 +1172,70 @@ namespace CarboLifeAPI
 
                     readLcaxProductMetaData(product, element);
 
-                    elements.Add(element);
-                    report.ProductsRead++;
+                    int layer = layers.FindIndex(l => l.Key == material);
 
-                    if (groupMaterial == null)
-                        groupMaterial = material;
+                    if (layer < 0)
+                    {
+                        layer = layers.Count;
+                        layers.Add(new KeyValuePair<CarboMaterial, List<CarboElement>>(material, new List<CarboElement>()));
+                    }
+
+                    layers[layer].Value.Add(element);
+                    elementsRead++;
+                    report.ProductsRead++;
                 }
 
-                if (elements.Count == 0)
+                if (elementsRead == 0)
                 {
                     report.AssembliesSkipped++;
                     continue;
                 }
 
-                CarboGroup group = new CarboGroup();
+                foreach (KeyValuePair<CarboMaterial, List<CarboElement>> layer in layers)
+                {
+                    CarboGroup group = new CarboGroup();
 
-                group.Category = string.IsNullOrWhiteSpace(assembly.Comment) ? assembly.Name : assembly.Comment;
-                group.SubCategory = "";
-                group.Description = assembly.Name;
-                group.Origin = CarboGroupOrigin.Import;
+                    group.Category = readLcaxMetaData(assembly.MetaData, "category",
+                        string.IsNullOrWhiteSpace(assembly.Comment) ? assembly.Name : assembly.Comment);
+                    group.SubCategory = readLcaxMetaData(assembly.MetaData, "subCategory", "");
+                    group.Description = layers.Count > 1 && layer.Key != null
+                        ? assembly.Name + " - " + layer.Key.Name
+                        : assembly.Name;
+                    group.Origin = CarboGroupOrigin.Import;
 
-                if (groupMaterial != null)
-                    group.setMaterial(groupMaterial);
+                    if (layer.Key != null)
+                        group.setMaterial(layer.Key);
 
-                //setMaterial puts the material's default waste allowance on the group. An LCAx
-                //quantity is the quantity, already carrying whatever waste the tool that wrote
-                //it applied, so adding the default on top would inflate it a second time.
-                group.Waste = 0;
+                    //setMaterial puts the material's default waste allowance on the group. An LCAx
+                    //quantity is the quantity, already carrying whatever waste the tool that wrote
+                    //it applied, so adding the default on top would inflate it a second time.
+                    group.Waste = 0;
 
-                group.AddElements(elements);
+                    readLcaxGroupMetaData(assembly, group);
+                    group.AddElements(layer.Value);
 
-                groups.Add(group);
+                    groups.Add(group);
+                }
+
                 report.AssembliesRead++;
             }
 
-            //The materials the products referred to, so they can be edited afterwards.
+            //The materials the products referred to, so they can be edited afterwards. One of the
+            //library with the same name goes: the groups find their material by name, and the next
+            //edit of any material would have given them the local figures.
             foreach (CarboMaterial material in materials.Values)
+            {
+                if (material.IsSystemEmpty())
+                    continue;
+
+                result.CarboDatabase.CarboMaterialList.RemoveAll(cm => cm.Name == material.Name);
                 result.CarboDatabase.AddMaterial(material);
+            }
 
             result.AddGroups(groups);
             result.CalculateProject();
+
+            compareWithLcaxTotal(lcaxFile, result, report);
 
             return result;
         }
@@ -1235,10 +1283,99 @@ namespace CarboLifeAPI
             result.calculateSeq = lcaxFile.ImpactCategories != null
                 && lcaxFile.ImpactCategories.Contains(ImpactCategoryKey.GwpBio);
 
-            //The mix allowance is this application's own idea and has nowhere to live in LCAx,
-            //so it cannot be read back either way.
-            report.Note("Calculation switches were set from the file's lifeCycleStages. The mix "
-                + "allowance has no equivalent in LCAx and has been left at its default.");
+            result.calculateAdd = readLcaxMetaData(lcaxFile.MetaData, "includesMixAndAdditional",
+                result.calculateAdd ? "true" : "false") == "true";
+            result.calculateSubStructure = readLcaxMetaData(lcaxFile.MetaData, "includesSubstructure",
+                result.calculateSubStructure ? "true" : "false") == "true";
+
+            report.Note("The calculation switches were set from the life cycle stages in the file.");
+        }
+
+        /// <summary>
+        /// The energy and water use. A file that does not have it gets none: a new project starts
+        /// with example figures, and those are not part of what was imported.
+        /// </summary>
+        private static void readLcaxEnergy(Lcax lcaxFile, CarboProject result, LcaxImportResult report)
+        {
+            CarboEnergyProperties energy = new CarboEnergyProperties();
+            energy.ElectricityUsedPerYear = 0;
+            energy.ElectricitygeneratedPerYear = 0;
+            energy.WaterUsedPerYear = 0;
+
+            readLcaxGlobal(lcaxFile, "electricityUsedKwhPerYear", v => energy.ElectricityUsedPerYear = v);
+            readLcaxGlobal(lcaxFile, "electricityGeneratedKwhPerYear", v => energy.ElectricitygeneratedPerYear = v);
+            readLcaxGlobal(lcaxFile, "waterUsedM3PerYear", v => energy.WaterUsedPerYear = v);
+            readLcaxGlobal(lcaxFile, "electricityKgCo2ePerKwh", v => energy.CO2CostPerkWh = v);
+            readLcaxGlobal(lcaxFile, "waterKgCo2ePerM3", v => energy.CO2CostPerm3 = v);
+            readLcaxGlobal(lcaxFile, "decarbonisationPercentPerYear", v => energy.decabornisationFactor = v);
+
+            result.energyProperties = energy;
+
+            if (result.calculateB67 && readLcaxMetaData(lcaxFile.MetaData, "electricityUsedKwhPerYear", "") == "")
+                report.Note("The file has no energy or water use per year, so B6-B7 is zero until it is entered.");
+        }
+
+        /// <summary>The settings of a group that this application writes on an assembly.</summary>
+        private static void readLcaxGroupMetaData(Assembly assembly, CarboGroup group)
+        {
+            double value;
+
+            if (tryReadLcaxNumber(assembly.MetaData, "additionalEciPerKg", out value))
+                group.Additional = value;
+
+            CarboB1B7Properties inUse = new CarboB1B7Properties();
+
+            if (tryReadLcaxNumber(assembly.MetaData, "b4ReplacementCount", out value) && value > 0)
+                inUse.B4 = value;
+
+            if (tryReadLcaxNumber(assembly.MetaData, "elementDesignLifeYears", out value) && value > 0)
+                inUse.elementdesignlife = value;
+
+            inUse.designLifeToEnd = inUse.B4 == 1;
+
+            //One figure in the file for everything but the replacements, so it is held as B1.
+            if (tryReadLcaxNumber(assembly.MetaData, "inUseEciPerKg", out value))
+            {
+                inUse.B1 = value;
+                inUse.totalECI = value;
+            }
+
+            group.inUseProperties = inUse;
+        }
+
+        /// <summary>Says so when the import does not add up to the total in the file.</summary>
+        private static void compareWithLcaxTotal(Lcax lcaxFile, CarboProject result, LcaxImportResult report)
+        {
+            double inFile;
+
+            if (tryReadLcaxNumber(lcaxFile.MetaData, "totalEmbodiedCarbonTCo2e", out inFile) == false)
+            {
+                Dictionary<string, double?> gwp = lcaxFile.Results == null
+                    ? null
+                    : findLcaxImpact(lcaxFile.Results, ImpactCategoryKey.Gwp);
+
+                if (gwp == null || gwp.Count == 0)
+                {
+                    report.Note("The file has no total to compare this import with.");
+                    return;
+                }
+
+                inFile = gwp.Values.Sum(v => v ?? 0) / 1000;
+            }
+
+            double imported = result.getTotalEC();
+            bool same = Math.Abs(imported - inFile) <= Math.Max(0.05, Math.Abs(inFile) * 0.001);
+
+            report.Note(same
+                ? "The total is the same as in the file: " + inFile.ToString("N2", CultureInfo.CurrentCulture) + " tCO2e."
+                : "THE TOTAL IS DIFFERENT. The file says " + inFile.ToString("N2", CultureInfo.CurrentCulture)
+                    + " tCO2e, this import adds up to " + imported.ToString("N2", CultureInfo.CurrentCulture)
+                    + " tCO2e. Check the materials and settings before you use it.");
+        }
+
+        private static bool tryReadLcaxNumber(Dictionary<string, string> metaData, string key, out double value)
+        {
+            return double.TryParse(readLcaxMetaData(metaData, key, ""), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
         }
 
         private static void readLcaxGlobal(Lcax lcaxFile, string key, Action<double> apply)
@@ -1258,6 +1395,10 @@ namespace CarboLifeAPI
         private static long nextElementId(Product product, int fallback)
         {
             long id;
+
+            if (long.TryParse(readLcaxMetaData(product.MetaData, "revitElementId", ""), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out id) && id != 0)
+                return id;
 
             if (product.Id != null && long.TryParse(product.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out id))
                 return id;
@@ -1303,8 +1444,8 @@ namespace CarboLifeAPI
             if (product.MetaData.TryGetValue("includedInCalculation", out text))
                 element.includeInCalc = text.Trim().ToLowerInvariant() != "false";
 
-            if (product.MetaData.TryGetValue("volumeCorrection", out text))
-                element.Correction = text;
+            //Not the volume correction: the quantity in the file has it already, and a second time
+            //halved a volume that was halved.
 
             if (product.MetaData.TryGetValue("additionalData", out text))
                 element.AdditionalData = text;
@@ -1353,10 +1494,14 @@ namespace CarboLifeAPI
                 return null;
             }
 
-            string key = string.IsNullOrWhiteSpace(epd.Id) ? epd.Name : epd.Id;
+            string name = string.IsNullOrWhiteSpace(epd.Name) ? epd.Id : epd.Name;
 
-            if (string.IsNullOrWhiteSpace(key))
-                key = "unnamed";
+            if (string.IsNullOrWhiteSpace(name))
+                name = "unnamed";
+
+            //With its figures: an id or a name alone can be used for two different materials.
+            string key = epd.Id + "|" + name + "|" + readLcaxMetaData(epd.MetaData, "densityKgM3", "")
+                + "|" + readLcaxMetaData(epd.MetaData, "mixEciPerKg", "") + "|" + JsonSerializer.Serialize(epd.Impacts);
 
             CarboMaterial existing;
             if (materials.TryGetValue(key, out existing))
@@ -1369,7 +1514,12 @@ namespace CarboLifeAPI
                 ? parsedId
                 : nextMaterialId++;
 
-            material.Name = string.IsNullOrWhiteSpace(epd.Name) ? key : epd.Name;
+            material.Name = name;
+
+            //A material is known by its name here, so two EPDs with one name have to be told apart.
+            for (int i = 2; materials.Values.Any(m => m.Name == material.Name); i++)
+                material.Name = name + " (" + i + ")";
+
             material.Description = epd.Comment;
             material.Category = readLcaxMetaData(epd.MetaData, "category", "Other");
             material.Grade = readLcaxMetaData(epd.MetaData, "grade", "");
@@ -1380,6 +1530,10 @@ namespace CarboLifeAPI
             material.Density = lcaxDensity(epd, report);
 
             applyLcaxImpacts(epd, material, report);
+
+            double mix;
+            if (tryReadLcaxNumber(epd.MetaData, "mixEciPerKg", out mix))
+                material.ECI_Mix = mix;
 
             //The overrides keep the values that came out of the file rather than letting the
             //A1A3 table rules put them back to whatever the name suggests.
@@ -1417,7 +1571,7 @@ namespace CarboLifeAPI
             double density;
             if (string.IsNullOrWhiteSpace(text) == false
                 && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out density)
-                && density > 0)
+                && (density > 0 || (density == 0 && epd.DeclaredUnit == Unit.Kg)))
                 return density;
 
             //A conversion states how much of another unit one declared unit is worth, so a kg

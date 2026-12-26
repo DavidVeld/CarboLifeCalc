@@ -34,6 +34,11 @@ namespace CarboCroc
 
         protected override void SolveInstance(IGH_DataAccess DA)
         {
+            string templateProblem = CarboCrocUtils.getSetTemplateProblem();
+
+            if (templateProblem != "")
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, templateProblem);
+
             try
             {
                 string templatePath = "";

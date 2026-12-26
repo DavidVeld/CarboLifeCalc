@@ -352,7 +352,7 @@ namespace CarboCircle.data
 
         /// <summary>
         /// Reads the settings file. Never returns null: a missing file is created from
-        /// defaults, and an unreadable one is replaced by defaults.
+        /// defaults, and a damaged one is kept as .bak and replaced by defaults.
         /// </summary>
         public carboCircleSettings Load()
         {
@@ -368,42 +368,32 @@ namespace CarboCircle.data
                 return fresh;
             }
 
-            string failure = null;
+            string problem;
+            bool mayReplace;
+            carboCircleSettings loaded = PathUtils.ReadSettings<carboCircleSettings>(path, out problem, out mayReplace);
 
-            try
-            {
-                XmlSerializer ser = new XmlSerializer(typeof(carboCircleSettings));
+            if (loaded != null)
+                return loaded;
 
-                using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read))
-                {
-                    carboCircleSettings loaded = ser.Deserialize(fs) as carboCircleSettings;
+            //Repair a damaged file first, then tell the user, so it is good by the time anyone
+            //dismisses the message. A file that is only in use is left alone.
+            carboCircleSettings defaults = new carboCircleSettings();
+            defaults.notFromFile = mayReplace == false;
 
-                    if (loaded != null)
-                        return loaded;
-                }
-            }
-            catch (Exception ex)
-            {
-                failure = ex.Message;
-            }
+            if (mayReplace)
+                defaults.Save();
 
-            //Unreadable or empty: repair with defaults rather than handing back null.
-            //Repair first, then tell the user - so the file is already good by the time
-            //anyone dismisses the message.
-            carboCircleSettings repaired = new carboCircleSettings();
-            repaired.Save();
+            System.Windows.MessageBox.Show(problem, "CarboCircle settings",
+                System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
 
-            if (failure != null)
-            {
-                System.Windows.MessageBox.Show(
-                    "The CarboCircle settings file could not be read and has been reset to defaults." +
-                    Environment.NewLine + Environment.NewLine + failure,
-                    "CarboCircle settings", System.Windows.MessageBoxButton.OK,
-                    System.Windows.MessageBoxImage.Warning);
-            }
-
-            return repaired;
+            return defaults;
         }
+
+        /// <summary>
+        /// Defaults that stand in for a file that could not be read. Saving them would wipe the
+        /// user's own settings.
+        /// </summary>
+        private bool notFromFile;
 
         /// <summary>
         /// Writes the settings file. Returns true only if the file was actually written.
@@ -415,15 +405,17 @@ namespace CarboCircle.data
             if (string.IsNullOrEmpty(path))
                 return false;
 
+            if (notFromFile)
+            {
+                System.Windows.MessageBox.Show("These settings are not saved, because the settings file could not be " +
+                    "read and saving would replace it. Close CarboCircle and try again.", "CarboCircle settings",
+                    System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                return false;
+            }
+
             try
             {
-                XmlSerializer ser = new XmlSerializer(typeof(carboCircleSettings));
-
-                using (FileStream fs = new FileStream(path, FileMode.Create, FileAccess.Write))
-                {
-                    ser.Serialize(fs, this);
-                }
-
+                PathUtils.SaveSettings(path, this);
                 return true;
             }
             catch (Exception ex)
@@ -468,6 +460,8 @@ namespace CarboCircle.data
                 //A clone that throws must not take the window down with it.
                 clone = new carboCircleSettings();
             }
+
+            clone.notFromFile = notFromFile;
 
             return clone;
         }

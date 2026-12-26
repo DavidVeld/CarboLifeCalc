@@ -102,7 +102,11 @@ namespace CarboCircle
             }
         }
 
-        public List<Int64> idList { get; set; }
+        /// <summary>
+        /// The Revit unique ids of the elements a combined volume stands for. Not their element
+        /// ids: the existing building is often another model, and those overlap between files.
+        /// </summary>
+        public List<string> guidList { get; set; }
         public carboCircleElement()
         {
             id = -999;
@@ -135,7 +139,7 @@ namespace CarboCircle
             sectionConfidence = 0;
             sourceGUID = "";
 
-            idList = new List<Int64>();
+            guidList = new List<string>();
          }
 
 
@@ -180,11 +184,7 @@ namespace CarboCircle
                 sourceGUID = this.sourceGUID
             };
 
-            clone.idList = new List<Int64>();
-            foreach (Int64 id in this.idList)
-            {
-                clone.idList.Add(id);
-            }
+            clone.guidList = new List<string>(this.guidList);
 
             return clone;
         }

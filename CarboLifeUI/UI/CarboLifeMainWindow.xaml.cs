@@ -951,60 +951,64 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
 
             if (elementImportDialog.isAccepted == true)
             {
-                List<CarboElement> elements = elementImportDialog.elementList;
-
-                if (elements == null || elements.Count == 0)
-                {
-                    MessageBox.Show("No elements were read from the file, so the project has been "
-                        + "left as it was.", "Nothing imported", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-
-                //Importing throws the existing model away. That was happening with no warning and
-                //no way back, which matters most in the case that used to be silent: a file where
-                //only some of the rows could be read still got this far, and the old groups were
-                //gone before anyone could see the import was short.
-                int existingGroups = carboLifeProject == null || carboLifeProject.getGroupList == null
-                    ? 0
-                    : carboLifeProject.getGroupList.Count;
-
-                if (existingGroups > 0)
-                {
-                    MessageBoxResult answer = MessageBox.Show(
-                        "Importing replaces everything in this project." + Environment.NewLine + Environment.NewLine
-                        + "The " + existingGroups + " group(s) currently in the project will be deleted and "
-                        + "rebuilt from the " + elements.Count + " element(s) in this file."
-                        + Environment.NewLine + Environment.NewLine + "Continue?",
-                        "Confirm replacing the model", MessageBoxButton.YesNo, MessageBoxImage.Warning);
-
-                    if (answer != MessageBoxResult.Yes)
-                        return;
-                }
-
-                try
-                {
-                    //The elements go too: left in, the previous import's came back in the new groups.
-                    //Added, not replaced by id: a concrete row and its "Reinforcement of" row share
-                    //one id, and replacing turned the slab into its own volume of steel.
-                    carboLifeProject.DeleteAllGroups();
-
-                    foreach (CarboElement ce in elements)
-                    {
-                        carboLifeProject.AddElement(ce);
-                    }
-
-                    //run once;
-                    carboLifeProject.CreateGroups();
-                    //carboLifeProject.CreateReinforcementGroup();
-                    carboLifeProject.CalculateProject();
-                }
-                catch (Exception ex)
-                {
-                    //Was swallowed, so a half built project looked like a successful import.
-                    MessageBox.Show("The elements could not be imported: " + ex.Message,
-                        "Import failed", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
+                ReplaceModel(elementImportDialog.elementList, "");
             }
+        }
+
+        /// <summary>
+        /// Puts the elements of a csv or IFC file in the place of the model, after asking.
+        /// </summary>
+        /// <param name="notes">What the reader has to say about the file, shown when it is done</param>
+        private void ReplaceModel(List<CarboElement> elements, string notes)
+        {
+            if (elements == null || elements.Count == 0)
+            {
+                MessageBox.Show("No elements were read from the file, so the project has been left as it was."
+                    + (notes == "" ? "" : Environment.NewLine + Environment.NewLine + notes),
+                    "Nothing imported", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            int existingGroups = carboLifeProject.getGroupList.Count;
+
+            if (existingGroups > 0)
+            {
+                MessageBoxResult answer = MessageBox.Show(
+                    "Importing replaces everything in this project." + Environment.NewLine + Environment.NewLine
+                    + "The " + existingGroups + " group(s) currently in the project will be deleted and "
+                    + "rebuilt from the " + elements.Count + " element(s) in this file."
+                    + Environment.NewLine + Environment.NewLine + "Continue?",
+                    "Confirm replacing the model", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+
+                if (answer != MessageBoxResult.Yes)
+                    return;
+            }
+
+            try
+            {
+                System.Windows.Input.Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
+
+                string allowances = carboLifeProject.ReplaceModel(elements);
+
+                if (allowances != "")
+                    notes = (notes + Environment.NewLine + allowances).Trim();
+            }
+            catch (Exception ex)
+            {
+                //Was swallowed, so a half built project looked like a successful import.
+                notes = "The elements could not be imported: " + ex.Message;
+            }
+            finally
+            {
+                System.Windows.Input.Mouse.OverrideCursor = null;
+            }
+
+            //Same refresh as opening a file: each page fetches the project again when shown.
+            tab_Main.Visibility = Visibility.Hidden;
+            tab_Main.Visibility = Visibility.Visible;
+
+            if (notes != "")
+                MessageBox.Show(notes, "Import notes", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         private void mnu_ImportLCAx_Click(object sender, RoutedEventArgs e)
@@ -1112,33 +1116,26 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
             };
             if (ofd.ShowDialog() != true) return;
 
+            var importer = new CarboLifeAPI.CarboIFCImporter();
+            List<CarboElement> elements;
+
             try
             {
-                var importer = new CarboLifeAPI.CarboIFCImporter();
-                List<CarboElement> elements = importer.Import(ofd.FileName);
-
-                if (elements.Count > 0)
-                {
-                    //As the csv import: replace the elements, add rather than merge by id.
-                    carboLifeProject.DeleteAllGroups();
-
-                    foreach (CarboElement ce in elements)
-                        carboLifeProject.AddElement(ce);
-
-                    carboLifeProject.CreateGroups();
-                    carboLifeProject.CalculateProject();
-                }
-
-                if (importer.Warnings.Count > 0)
-                    System.Windows.MessageBox.Show(
-                        string.Join(Environment.NewLine, importer.Warnings),
-                        "IFC import notes", MessageBoxButton.OK, MessageBoxImage.Information);
+                System.Windows.Input.Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
+                elements = importer.Import(ofd.FileName);
             }
             catch (Exception ex)
             {
                 System.Windows.MessageBox.Show("IFC import failed:\n" + ex.Message,
                     "IFC import", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
             }
+            finally
+            {
+                System.Windows.Input.Mouse.OverrideCursor = null;
+            }
+
+            ReplaceModel(elements, string.Join(Environment.NewLine, importer.Warnings));
         }
     }
 }

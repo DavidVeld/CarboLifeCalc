@@ -14,6 +14,7 @@ using CarboLifeRevitCompat;
 using Autodesk.Revit.UI;
 using Autodesk.Revit.UI.Events;
 using Autodesk.Revit.UI.Selection;
+using CarboLifeAPI;
 using CarboLifeAPI.Data;
 using CarboLifeAPI.Data.Superseded;
 using CarboLifeUI.UI;
@@ -250,8 +251,9 @@ namespace CarboLifeRevit
         /// <param name="app"></param>
         /// <param name="settings"></param>
         /// <param name="selectedTemplateFile"></param>
+        /// <param name="reportProblems">Whether to tell the user what could not be taken in.</param>
         /// <returns></returns>
-        public static CarboProject CollectVisibleorSelectedElements(UIApplication app, CarboGroupSettings settings, string selectedTemplateFile)
+        public static CarboProject CollectVisibleorSelectedElements(UIApplication app, CarboGroupSettings settings, string selectedTemplateFile, bool reportProblems = true)
         {
             UIDocument uidoc = app.ActiveUIDocument;
             Document doc = uidoc.Document;
@@ -267,6 +269,8 @@ namespace CarboLifeRevit
             myProject.Name = doc.ProjectInformation.Name.Trim();
             myProject.Number = doc.ProjectInformation.Number;
             myProject.UncertFact = settings.UncertaintyFactor;
+
+            CarboRevitUtils.report = new CarboImportReport();
 
             ICollection<ElementId> selectionList = uidoc.Selection.GetElementIds();
             IList<Element> elementCollection = new List<Element>();
@@ -287,6 +291,8 @@ namespace CarboLifeRevit
 
                 foreach (Element el in bufferCollection)
                 {
+                    reportLink(doc, el);
+
                     if (el != null && CarboRevitUtils.isElementReal(el) == true)
                     {
                         elementCollection.Add(el);
@@ -297,11 +303,11 @@ namespace CarboLifeRevit
             {
                 try
                 {
-                    foreach (ElementId elid in selectionList)
+                    foreach (Element el in CarboRevitUtils.getSelectedElements(doc, selectionList))
                     {
-                        Element el = doc.GetElement(elid);
+                        reportLink(doc, el);
 
-                        if (el!= null && CarboRevitUtils.isElementReal(el) == true)
+                        if (CarboRevitUtils.isElementReal(el) == true)
                         {
                             elementCollection.Add(el);
                         }
@@ -312,8 +318,6 @@ namespace CarboLifeRevit
                     TaskDialog.Show("Error", ex.Message);
                 }
             }
-
-            CarboRevitUtils.unreadElements.Clear();
 
             //USe the above collection to create a new project or update an existing
             foreach (Element el in elementCollection)
@@ -340,6 +344,8 @@ namespace CarboLifeRevit
                     {
                         //this is the fast method of extraction
                         ICollection<ElementId> MaterialIds = el.GetMaterialIds(false);
+                        bool leftOut = false;
+
                         foreach (ElementId materialId in MaterialIds)
                         {
                             CarboElement newCarboElement = CarboRevitUtils.getNewCarboElement(doc, el, materialId, settings);
@@ -349,6 +355,23 @@ namespace CarboLifeRevit
                                 && newCarboElement.Id != -999 
                                 && newCarboElement.Volume > 0)
                                 carboElementList.Add(newCarboElement);
+
+                            //Null is an element the phase settings leave out, or one that could
+                            //not be read, which is reported already.
+                            if (newCarboElement == null)
+                                leftOut = true;
+                        }
+
+                        if (MaterialIds.Count == 0)
+                        {
+                            CarboElement withoutMaterial = CarboRevitUtils.getElementWithoutMaterial(doc, el, settings);
+
+                            if (withoutMaterial != null)
+                                carboElementList.Add(withoutMaterial);
+                        }
+                        else if (leftOut == false && carboElementList.Count == 0 && el.Category.CategoryType == CategoryType.Model)
+                        {
+                            CarboRevitUtils.report.AddNotMeasured(el.Id.LongValue(), el.Category.Name);
                         }
                     }
 
@@ -365,24 +388,15 @@ namespace CarboLifeRevit
                 }
                 catch (Exception ex)
                 {
-                    CarboRevitUtils.unreadElements.Add(el.Id.LongValue());
+                    CarboRevitUtils.report.Unread.Add(el.Id.LongValue());
                 }
 
             }
 
-            if (CarboRevitUtils.unreadElements.Count > 0)
-            {
-                const int maxIds = 20;
+            string problems = CarboRevitUtils.report.Text();
 
-                string message = CarboRevitUtils.unreadElements.Count + " element(s) could not be read completely. All or part of them is missing from the calculation." +
-                    Environment.NewLine + Environment.NewLine +
-                    "Element ids: " + string.Join(", ", CarboRevitUtils.unreadElements.Take(maxIds));
-
-                if (CarboRevitUtils.unreadElements.Count > maxIds)
-                    message += ", ...";
-
-                MessageBox.Show(message, "Warning", MessageBoxButton.OK);
-            }
+            if (reportProblems == true && problems != "")
+                MessageBox.Show(problems, "Import from Revit", MessageBoxButton.OK);
 
             // If Project contained area, make sure it is updated.
             //The floor slabs' total less 10% as a rough GIA: slab area runs out to the slab edge,
@@ -426,6 +440,18 @@ namespace CarboLifeRevit
 
 
             return myProject;
+        }
+
+        /// <summary>Remembers a linked model: the elements in it are not in this document.</summary>
+        private static void reportLink(Document doc, Element el)
+        {
+            RevitLinkInstance link = el as RevitLinkInstance;
+
+            if (link == null || link.GetLinkDocument() == null)
+                return;
+
+            Element type = doc.GetElement(link.GetTypeId());
+            CarboRevitUtils.report.AddLink(type == null ? link.Name : type.Name);
         }
 
         /// <summary>

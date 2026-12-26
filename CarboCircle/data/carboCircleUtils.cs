@@ -12,10 +12,15 @@ namespace CarboCircle.data
 {
     internal class carboCircleUtils
     {
-        internal static void ExportDataToCSV(List<carboCircleElement> dataCombined, string path)
+        internal static bool ExportDataToCSV(List<carboCircleElement> dataCombined, string path)
         {
             if (File.Exists(path) && DataExportUtils.IsFileLocked(path) == true)
-                return;
+            {
+                MessageBox.Show("This file is open in another program, close it and try again:"
+                    + Environment.NewLine + Environment.NewLine + path, "File not exported",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
 
             //DataExportUtils.CsvLine, the same builder the Carbo Life exports use, so there is
             //one place that decides how a number or a piece of text becomes a csv field. It
@@ -120,8 +125,7 @@ namespace CarboCircle.data
                 }
             }
 
-            DataExportUtils.WriteCVSFile(fileString.ToString(), path);
-
+            return DataExportUtils.WriteCVSFile(fileString.ToString(), path);
 
         }
         internal static List<carboCircleMatchElement> getCarboMatchListSimplified(List<carboCirclePair> carboCircleMatchedPairs)
@@ -143,6 +147,7 @@ namespace CarboCircle.data
                         //convert the pairs to simplified data
                         //required Element
                         ccme.required_id = pair.required_element.id;
+                        ccme.required_GUID = carboCircleRevitCommands.revitUniqueId(pair.required_element);
                         ccme.required_humanId = pair.required_element.humanId;
                         ccme.required_Name = pair.required_element.name;
                         ccme.required_standardName = pair.required_element.standardName;
@@ -151,6 +156,7 @@ namespace CarboCircle.data
 
                         //mined elemnent
                         ccme.mined_id = pair.mined_Element.id;
+                        ccme.mined_GUID = carboCircleRevitCommands.revitUniqueId(pair.mined_Element);
                         ccme.mined_humanId = pair.mined_Element.humanId;
                         ccme.mined_Name = pair.mined_Element.name;
                         ccme.mined_standardName = pair.mined_Element.standardName;
