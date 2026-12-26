@@ -149,10 +149,20 @@ namespace CarboLifeAPI.Data
         public int ParentLineId { get; set; }
 
         /// <summary>
-        /// On an allowance, that its volume is the volume of the element it is for. False only when
-        /// the two already differed in an older file, or when the user typed another volume.
+        /// On an allowance, that its volume is worked out from the element it is for, see
+        /// AllowanceRate. False when the two already differed in an older file, when the user typed
+        /// another volume, or when it was put in a group that is no allowance of the same kind.
         /// </summary>
         public bool FollowsParentVolume { get; set; }
+
+        /// <summary>
+        /// How much allowance there is for each m³ of the element it is for, after that element's
+        /// own correction: kg for reinforcement, m³ for connections.
+        ///
+        /// Null on an allowance from an older file that could not be read as a rate. That one has
+        /// the volume of its element, and its share is part of the text in Correction.
+        /// </summary>
+        public double? AllowanceRate { get; set; }
 
         //Written only when they say something. A project repeats these for every element.
         public bool ShouldSerializeGroupSubCategory() { return string.IsNullOrEmpty(GroupSubCategory) == false; }
@@ -165,6 +175,7 @@ namespace CarboLifeAPI.Data
         public bool ShouldSerializeIsTypedVolume() { return IsTypedVolume; }
         public bool ShouldSerializeParentLineId() { return ParentLineId != 0; }
         public bool ShouldSerializeFollowsParentVolume() { return FollowsParentVolume == false; }
+        public bool ShouldSerializeAllowanceRate() { return AllowanceRate != null; }
 
         /// <summary>
         /// Whether the last calculation counted this element. See countsInCalculation.
@@ -359,6 +370,14 @@ namespace CarboLifeAPI.Data
             MatchConfidence = member.MatchConfidence;
             MatchNote = member.MatchNote;
             MaterialSource = member.MaterialSource;
+
+            //An allowance among other things is only a volume from here on, the one it has now.
+            if (Origin != member.Origin && ParentLineId > 0)
+            {
+                FollowsParentVolume = false;
+                AllowanceRate = null;
+            }
+
             Origin = member.Origin;
         }
     }

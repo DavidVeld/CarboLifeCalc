@@ -20,7 +20,8 @@ namespace CarboLifeAPI.Data
         /// </summary>
         internal const string FileRoot = "CarboLifeProject";
 
-        private const int currentFileVersion = 2;
+        //3: the allowances have a rate. Version 2 would leave it out and count them at the full volume.
+        private const int currentFileVersion = 3;
 
         /// <summary>
         /// Which layout the file has. Raise currentFileVersion when a change means an older version
@@ -98,6 +99,10 @@ namespace CarboLifeAPI.Data
             //gets the built in "<Empty>" material here rather than only new ones having it.
             if (CarboDatabase != null)
                 CarboDatabase.EnsureSystemMaterials();
+
+            GiveOldAllowancesARate();
+
+            FileVersion = currentFileVersion;
 
             EC = 0;
             Calculate(getCalculationOptions());

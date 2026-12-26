@@ -225,15 +225,17 @@ namespace CarboLifeTests
             CarboGroup before = Reinforcement(project);
             before.Material = TestProjects.Material("Recycled bar");
             before.Waste = 5;
-            before.Correction = "*(300/1000)";
+            before.Correction = "*3";
             project.CalculateProject();
+            double mass = before.Mass;
 
             Update(project, ModelElement(1, 10, "*0.5"));
 
             CarboGroup after = Reinforcement(project);
             Assert.Equal("Recycled bar", after.MaterialName);
             Assert.Equal(5, after.Waste);
-            Assert.Equal("*0.5*(300/1000)", after.Correction);
+            Assert.Equal("*3", after.Correction);
+            Assert.Equal(mass * 0.5, after.Mass, Precision);
         }
 
         [Fact]

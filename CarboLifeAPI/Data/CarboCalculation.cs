@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace CarboLifeAPI.Data
 {
@@ -32,15 +33,16 @@ namespace CarboLifeAPI.Data
     {
         /// <param name="elements">The elements to work out</param>
         /// <param name="options">What to count</param>
-        /// <param name="findLine">Finds an element of the project by LineId, for the allowances</param>
+        /// <param name="project">All elements of the project, to find what the allowances are for.
+        /// Null for a group on its own</param>
         public static void Calculate(IList<CarboElement> elements, CarboCalculationOptions options,
-            Func<int, CarboElement> findLine)
+            CarboElementList project)
         {
             Dictionary<CarboMaterial, double> materialECI = new Dictionary<CarboMaterial, double>();
 
             foreach (CarboElement element in elements)
             {
-                FollowParent(element, options, findLine);
+                FollowParent(element, options, project);
 
                 element.IsCounted = element.countsInCalculation(options.Substructure);
 
@@ -48,7 +50,10 @@ namespace CarboLifeAPI.Data
                     materialECI.Add(element.Material, GetMaterialECI(element.Material, options));
             }
 
-            Dictionary<KeyValuePair<int, string>, Corrected> corrections = GetCorrections(elements);
+            if (project != null)
+                SetAllowanceVolumes(elements, options, project);
+
+            Dictionary<KeyValuePair<int, string>, Corrected> corrections = GetCorrections(elements, options);
 
             double uncertaintyFactor = Math.Max(1, 1 + options.Uncertainty);
 
@@ -106,14 +111,14 @@ namespace CarboLifeAPI.Data
         /// <summary>
         /// Brings a reinforcement or connection allowance in line with the element it is for.
         /// </summary>
-        private static void FollowParent(CarboElement element, CarboCalculationOptions options, Func<int, CarboElement> findLine)
+        private static void FollowParent(CarboElement element, CarboCalculationOptions options, CarboElementList project)
         {
             element.parentLeftOut = false;
 
-            if (element.ParentLineId <= 0 || findLine == null)
+            if (element.ParentLineId <= 0 || project == null)
                 return;
 
-            CarboElement parent = findLine(element.ParentLineId);
+            CarboElement parent = project.FindLine(element.ParentLineId);
 
             //Deleted, or purged: the allowance is on its own from here and keeps the volume it had.
             if (parent == null)
@@ -121,8 +126,61 @@ namespace CarboLifeAPI.Data
 
             element.parentLeftOut = parent.countsInCalculation(options.Substructure) == false;
 
-            if (element.FollowsParentVolume == true)
+            if (element.FollowsParentVolume == true && element.AllowanceRate == null)
                 element.Volume = parent.Volume;
+        }
+
+        /// <summary>
+        /// The volume of every allowance: its rate times the corrected volume of the element it is
+        /// for. Waste and uncertainty are not in it, the allowance has its own.
+        /// </summary>
+        private static void SetAllowanceVolumes(IList<CarboElement> elements, CarboCalculationOptions options, CarboElementList project)
+        {
+            List<CarboElement> allowances = elements
+                .Where(e => IsShareOfParent(e) && project.FindLine(e.ParentLineId) != null).ToList();
+
+            if (allowances.Count == 0)
+                return;
+
+            //All of the groups they are for, also when only the allowance is worked out: a
+            //correction like "+5" is about a whole group.
+            HashSet<int> parentGroups = new HashSet<int>(allowances.Select(e => project.FindLine(e.ParentLineId).GroupId));
+
+            Dictionary<KeyValuePair<int, string>, Corrected> corrections = GetCorrections(
+                project.Where(e => parentGroups.Contains(e.GroupId) && IsShareOfParent(e) == false), options);
+
+            foreach (CarboElement allowance in allowances)
+            {
+                CarboElement parent = project.FindLine(allowance.ParentLineId);
+                Corrected corrected;
+
+                double volume = corrections.TryGetValue(Key(parent), out corrected) == true
+                    ? corrected.Of(parent.Volume)
+                    : parent.Volume;
+
+                allowance.Volume = volume * ShareOfVolume(allowance);
+            }
+        }
+
+        private static bool IsShareOfParent(CarboElement element)
+        {
+            return element.AllowanceRate != null && element.FollowsParentVolume == true && element.ParentLineId > 0;
+        }
+
+        /// <summary>The m³ of allowance for each m³ of the element it is for.</summary>
+        private static double ShareOfVolume(CarboElement allowance)
+        {
+            double rate = allowance.AllowanceRate.GetValueOrDefault();
+
+            if (allowance.Origin != CarboGroupOrigin.Reinforcement)
+                return rate;
+
+            //Kilograms, so it goes by the density of the material it has now. Without a density
+            //there is no volume to make of them.
+            if (allowance.Material == null || allowance.Material.Density <= 0)
+                return 0;
+
+            return rate / allowance.Material.Density;
         }
 
         private static double GetMaterialECI(CarboMaterial material, CarboCalculationOptions options)
@@ -163,13 +221,14 @@ namespace CarboLifeAPI.Data
         /// not 5 m³ for each element in it. So a correction is always a question about the group's
         /// volume, and the answer is shared out over its elements by volume.
         /// </summary>
-        private static Dictionary<KeyValuePair<int, string>, Corrected> GetCorrections(IList<CarboElement> elements)
+        private static Dictionary<KeyValuePair<int, string>, Corrected> GetCorrections(
+            IEnumerable<CarboElement> elements, CarboCalculationOptions options)
         {
             Dictionary<KeyValuePair<int, string>, Corrected> result = new Dictionary<KeyValuePair<int, string>, Corrected>();
 
             foreach (CarboElement element in elements)
             {
-                if (element.IsCounted == false || element.Material == null)
+                if (element.countsInCalculation(options.Substructure) == false || element.Material == null)
                     continue;
 
                 Corrected corrected;
@@ -195,9 +254,8 @@ namespace CarboLifeAPI.Data
         /// does not come to a usable number.
         ///
         /// A correction is free text that reaches StringToFormula, and a division by zero there
-        /// returns Infinity rather than throwing: a reinforcement material without a density gives
-        /// "*(172/0)", and 108 of the 605 Okobaudat rows have none. Infinity then flowed into every
-        /// total without saying why. Falling back keeps it wrong in a bounded, visible way instead.
+        /// returns Infinity rather than throwing. Infinity then flowed into every total without
+        /// saying why. Falling back keeps it wrong in a bounded, visible way instead.
         /// </summary>
         internal static double Evaluate(double volume, string correction)
         {
