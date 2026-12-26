@@ -161,19 +161,7 @@ namespace CarboLifeRevit
             ICollection<ElementId> selection = uidoc.Selection.GetElementIds();
 
             if (selection != null && selection.Count > 0)
-            {
-                List<Element> selected = new List<Element>();
-
-                foreach (ElementId id in selection)
-                {
-                    Element el = doc.GetElement(id);
-
-                    if (el != null)
-                        selected.Add(el);
-                }
-
-                return selected;
-            }
+                return CarboRevitUtils.getSelectedElements(doc, selection);
 
             View activeView = doc.ActiveView;
 

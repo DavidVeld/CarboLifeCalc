@@ -60,6 +60,16 @@ namespace CarboLifeAPI
                 .ToList();
         }
 
+        private static Dictionary<Int64, string> getGuids(CarboProject carboProject)
+        {
+            Dictionary<Int64, string> result = new Dictionary<Int64, string>();
+
+            foreach (CarboElement element in carboProject.getElementsFromGroups())
+                result[element.Id] = element.GUID;
+
+            return result;
+        }
+
         /// <summary>
         /// This function uses the CarboProject Class to get a set of datapoints, it can then be called as
         /// CarboGraphResult = GetByMaterialMassChart().Calculate();
@@ -72,6 +82,7 @@ namespace CarboLifeAPI
             IEnumerable<CarboElement> bufferList = getCountedElements(carboProject);
             CarboGraphResult thisResult = new CarboGraphResult();
             thisResult.excludedIds = getExcludedIds(carboProject);
+            thisResult.guids = getGuids(carboProject);
 
             try
             {
@@ -106,6 +117,7 @@ namespace CarboLifeAPI
             IEnumerable<CarboElement> bufferList = getCountedElements(carboProject);
             CarboGraphResult thisResult = new CarboGraphResult();
             thisResult.excludedIds = getExcludedIds(carboProject);
+            thisResult.guids = getGuids(carboProject);
 
             try
             {
@@ -153,6 +165,7 @@ namespace CarboLifeAPI
             //This is the most usefull set of Data To work with for now:
             CarboGraphResult thisResult = new CarboGraphResult();
             thisResult.excludedIds = getExcludedIds(carboProject);
+            thisResult.guids = getGuids(carboProject);
             try
             {
                 thisResult.ValueName = "EC";
@@ -192,6 +205,7 @@ namespace CarboLifeAPI
 
             CarboGraphResult thisResult = new CarboGraphResult();
             thisResult.excludedIds = getExcludedIds(carboProject);
+            thisResult.guids = getGuids(carboProject);
 
             //An element carries its carbon in kg, unlike a group, which carries tonnes.
             thisResult.ValueName = "EC";
@@ -204,7 +218,6 @@ namespace CarboLifeAPI
                 {
                     CarboValues value = new CarboValues();
                     value.Id = carboElement.Id;
-                    value.GUID = carboElement.GUID;
                     value.Value = carboElement.EC_Cumulative;
                     value.ValueName = carboElement.CarboMaterialName;
                     value.ValueCategory = carboElement.Category;
@@ -228,8 +241,10 @@ namespace CarboLifeAPI
             //This is the most usefull set of Data To work with for now:
             CarboGraphResult thisResult = new CarboGraphResult();
             thisResult.excludedIds = getExcludedIds(carboProject);
+            thisResult.guids = getGuids(carboProject);
             CarboGraphResult result = new CarboGraphResult();
             result.excludedIds = thisResult.excludedIds;
+            result.guids = thisResult.guids;
 
             thisResult.ValueName = "EC";
             thisResult.Unit = "tCO₂e";

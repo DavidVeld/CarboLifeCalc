@@ -16,7 +16,13 @@ namespace CarboCircle
         public Int64 required_id { get; set; }
         public string required_humanId { get; set; }
 
+        /// <summary>The Revit unique id, which finds this element and no other in any model.</summary>
+        public string required_GUID { get; set; }
+
         public Int64 mined_id { get; set; }
+
+        /// <summary>The Revit unique id. For an offcut that of the member it is cut from.</summary>
+        public string mined_GUID { get; set; }
         public string mined_humanId { get; set; }
         public string required_Name { get; set; }
         public string mined_Name { get; set; }
@@ -110,6 +116,8 @@ namespace CarboCircle
             {
                 required_id = this.required_id,
                 required_humanId = this.required_humanId,
+                required_GUID = this.required_GUID,
+                mined_GUID = this.mined_GUID,
                 mined_id = this.mined_id,
                 mined_humanId = this.mined_humanId,
                 required_Name = this.required_Name,

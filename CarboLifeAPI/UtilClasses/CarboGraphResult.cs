@@ -56,6 +56,12 @@ namespace CarboLifeAPI
         /// </summary>
         public IList<Int64> excludedIds;
 
+        /// <summary>
+        /// The Revit unique id of every element in the project, by its id. The id alone does not
+        /// tell one model from another.
+        /// </summary>
+        public Dictionary<Int64, string> guids;
+
 
         public double max;
 
@@ -70,6 +76,7 @@ namespace CarboLifeAPI
             notSelectedData = new List<CarboValues>();
             selectedData = new List<CarboValues>();
             excludedIds = new List<Int64>();
+            guids = new Dictionary<Int64, string>();
             ColourLegendName = "CLC_ColourLegend";
             Unit = "";
             max = double.PositiveInfinity;

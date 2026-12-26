@@ -62,7 +62,7 @@ namespace CarboLifeRevit
 
                     projectToOpen = projectToUpdate;
 
-                    CarboProject ElementsVisibleOrSelected = CarboLifeRevitImport.CollectVisibleorSelectedElements(app, projectToOpen.RevitImportSettings, "");
+                    CarboProject ElementsVisibleOrSelected = CarboLifeRevitImport.CollectVisibleorSelectedElements(app, projectToOpen.RevitImportSettings, "", false);
 
                     List<Int64> VisibleElements = ElementsVisibleOrSelected.GetElementIdList();
                     CarboLifeApp.thisApp.ShowHeatmap(commandData.Application, projectToOpen, VisibleElements);

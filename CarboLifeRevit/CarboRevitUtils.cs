@@ -86,7 +86,7 @@ namespace CarboLifeRevit
             }
             catch
                 {
-                    unreadElements.Add(el.Id.LongValue());
+                    report.Unread.Add(el.Id.LongValue());
                     return null;
                 }
 
@@ -367,28 +367,21 @@ namespace CarboLifeRevit
                 Options opt = new Options();
                 opt.DetailLevel = ViewDetailLevel.Fine;
 
-                List<Solid> lisofGeos = new List<Solid>();
+                GeometryElement geometry = el.get_Geometry(opt);
 
                 //Nothing to measure is not an error.
-                if (el.get_Geometry(opt) == null)
+                if (geometry == null)
                     return null;
 
-                //First Try High Level:
-                lisofGeos = el.get_Geometry(opt).OfType<Solid>().Where(s => s.Volume > 0).ToList();
+                //Its own solids and those of the families in it: a railing can have rails of its
+                //own and balusters from a family.
+                List<Solid> lisofGeos = getSolids(geometry).ToList();
 
-
-                double volumeCheck = 0;
-                if (lisofGeos.Count > 0)
-                    volumeCheck = lisofGeos[0].Volume;
-
-                //if no volume or no solids where found, try a deeper snoop.
-               if (volumeCheck == 0)
-                    lisofGeos = el.get_Geometry(opt).OfType<GeometryInstance>().SelectMany(g => g.GetInstanceGeometry().OfType<Solid>().Where(s => s.Volume > 0)).ToList();
-                
-
-                if (lisofGeos == null || lisofGeos.Count <= 0)
+                if (lisofGeos.Count <= 0)
                     return null; //this is not a valid item
 
+
+                bool noMaterial = false;
 
                 foreach (Solid solidShape in lisofGeos)
                 {
@@ -401,35 +394,30 @@ namespace CarboLifeRevit
                     {
                         volume = solidShape.Volume;
 
-                        FaceArray array = solidShape.Faces;
-                        PlanarFace face = array.get_Item(0) as PlanarFace;
-                        Material faceMat = null;
+                        //Any kind of face: the first one of a round handrail or tube is curved,
+                        //and asking for a flat one left the whole solid out.
+                        Material faceMat = solidShape.Faces.Cast<Face>()
+                            .Select(face => doc.GetElement(face.MaterialElementId) as Material)
+                            .FirstOrDefault(material => material != null);
 
-                        ///Check the material of this element;
-                        if (face != null)
+                        if (faceMat != null)
                         {
-                            ElementId eid = face.MaterialElementId;
-                            
-                            faceMat = doc.GetElement(eid) as Material;
-                            if (faceMat != null)
-                            {
-                                materialName = faceMat.Name;
+                            materialName = faceMat.Name;
 
-                                if (faceMat.MaterialClass != "")
-                                    materialCategory = faceMat.MaterialClass;
-                                else if(faceMat.MaterialCategory != "")
-                                    materialCategory = faceMat.MaterialCategory;
-                            }
-                            else
-                            {
-                                //there is a volume, but material is unknown
-                                materialName = "Generic";
-                                materialCategory = "Generic";
-                                materialCategory = "Generic";
-                            }
+                            if (faceMat.MaterialClass != "")
+                                materialCategory = faceMat.MaterialClass;
+                            else if(faceMat.MaterialCategory != "")
+                                materialCategory = faceMat.MaterialCategory;
+                        }
+                        else
+                        {
+                            //there is a volume, but material is unknown
+                            materialName = "Generic";
+                            materialCategory = "Generic";
+                            noMaterial = true;
                         }
 
-                        if (materialName != "" && volume > 0)
+                        if (volume > 0)
                             result = CarboRevitUtils.addToCarboElement(result, materialName, materialCategory, volume, el, doc, settings);
 
                     }
@@ -438,15 +426,110 @@ namespace CarboLifeRevit
                 {
                     cel.Volume = Utils.convertToCubicMtrs(cel.Volume);
                 }
+
+                if (noMaterial == true && result.Count > 0)
+                    report.AddNoMaterial(el.Id.LongValue(), el.Category.Name);
+
                 return clearLayerCorrections(result);
             }
             catch (Exception ex)
             {
-                unreadElements.Add(el.Id.LongValue());
+                report.Unread.Add(el.Id.LongValue());
             }
 
              return null;
 
+        }
+
+        /// <summary>Every solid with a volume, the ones inside nested families included.</summary>
+        private static IEnumerable<Solid> getSolids(GeometryElement geometry)
+        {
+            foreach (GeometryObject item in geometry)
+            {
+                Solid solid = item as Solid;
+                GeometryInstance instance = item as GeometryInstance;
+
+                if (solid != null && solid.Volume > 0)
+                    yield return solid;
+
+                GeometryElement inside = instance == null ? null : instance.GetInstanceGeometry();
+
+                if (inside != null)
+                {
+                    foreach (Solid inner in getSolids(inside))
+                        yield return inner;
+                }
+            }
+        }
+
+        /// <summary>
+        /// An element that has a volume but no material in Revit, or null when it has no volume,
+        /// is not a building element, or is left out by the phase settings. It used to be
+        /// skipped, which took a floor "By Category" out of the total without a word.
+        /// </summary>
+        internal static CarboElement getElementWithoutMaterial(Document doc, Element el, CarboGroupSettings settings)
+        {
+            if (el.Category.CategoryType != CategoryType.Model || el.Category.HasMaterialQuantities == false)
+                return null;
+
+            //A mass is a study volume, not something that is built.
+            if ((BuiltInCategory)el.Category.Id.LongValue() == BuiltInCategory.OST_Mass)
+                return null;
+
+            Parameter volume = el.get_Parameter(BuiltInParameter.HOST_VOLUME_COMPUTED);
+
+            if (volume == null || volume.AsDouble() <= 0)
+                return null;
+
+            CarboElement result = getNewElementProps(el, doc, settings);
+
+            if (result == null)
+                return null;
+
+            Parameter area = el.get_Parameter(BuiltInParameter.HOST_AREA_COMPUTED);
+
+            result.MaterialName = CarboImportReport.NoMaterialName;
+            result.Volume = Math.Round(Utils.convertToCubicMtrs(volume.AsDouble()), 4);
+            result.Area = area == null ? 0 : Math.Round(Utils.convertToSqreMtrs(area.AsDouble()), 4);
+
+            clearLayerCorrections(new List<CarboElement> { result });
+            report.AddNoMaterial(result.Id, el.Category.Name);
+
+            return result;
+        }
+
+        /// <summary>
+        /// The selected elements, each once, with the members of a selected model group or
+        /// assembly in place of the group itself: Revit selects the group, not what is in it.
+        /// </summary>
+        internal static List<Element> getSelectedElements(Document doc, IEnumerable<ElementId> selection)
+        {
+            List<Element> result = new List<Element>();
+            HashSet<long> seen = new HashSet<long>();
+            Stack<ElementId> toRead = new Stack<ElementId>(selection.Reverse());
+
+            while (toRead.Count > 0)
+            {
+                ElementId id = toRead.Pop();
+                Element el = doc.GetElement(id);
+
+                if (el == null || seen.Add(id.LongValue()) == false)
+                    continue;
+
+                Group group = el as Group;
+                AssemblyInstance assembly = el as AssemblyInstance;
+
+                if (group == null && assembly == null)
+                {
+                    result.Add(el);
+                    continue;
+                }
+
+                foreach (ElementId member in group != null ? group.GetMemberIds() : assembly.GetMemberIds())
+                    toRead.Push(member);
+            }
+
+            return result;
         }
 
         /// <summary>
@@ -751,16 +834,13 @@ namespace CarboLifeRevit
             catch (Exception ex)
             {
                 //Null also means "left out by the phase settings", so this one is recorded.
-                unreadElements.Add(el.Id.LongValue());
+                report.Unread.Add(el.Id.LongValue());
                 return null;
             }
         }
 
-        /// <summary>
-        /// The elements that could not be read since this was last cleared, so an import can say
-        /// which ones are missing from the result.
-        /// </summary>
-        internal static readonly HashSet<long> unreadElements = new HashSet<long>();
+        /// <summary>What the import that is running could not take in as it was.</summary>
+        internal static CarboImportReport report = new CarboImportReport();
 
         /// <summary>
         /// The per-element reinforcement density override, in kg/m³. 0 when the element does

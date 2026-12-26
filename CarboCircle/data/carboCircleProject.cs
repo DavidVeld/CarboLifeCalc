@@ -188,7 +188,7 @@ namespace CarboCircle.data
                         {
                             if (vE.materialName == vRE.materialName)
                             {
-                                //idList carries every member, and is what colouring reads. Joining
+                                //guidList carries every member, and is what colouring reads. Joining
                                 //every GUID and id onto one string copied it again per element,
                                 //O(n²), into a cell far past Excel's 32,767 characters.
                                 vRE.id = 0;
@@ -197,7 +197,7 @@ namespace CarboCircle.data
                                     vRE.category += ";" + vE.category;
                                 vRE.volume += vE.volume;
                                 vRE.netVolume += vE.netVolume;
-                                vRE.idList.Add(vE.id);
+                                vRE.guidList.Add(vE.GUID);
 
                                 existingElement = true;
 
@@ -208,7 +208,7 @@ namespace CarboCircle.data
                         {
                             //new item
                             vE.name = vE.materialName;
-                            vE.idList.Add(vE.id);
+                            vE.guidList.Add(vE.GUID);
 
                             result.Add(vE.Copy());
                         }

@@ -147,6 +147,7 @@ namespace CarboCircle.data
                         //convert the pairs to simplified data
                         //required Element
                         ccme.required_id = pair.required_element.id;
+                        ccme.required_GUID = carboCircleRevitCommands.revitUniqueId(pair.required_element);
                         ccme.required_humanId = pair.required_element.humanId;
                         ccme.required_Name = pair.required_element.name;
                         ccme.required_standardName = pair.required_element.standardName;
@@ -155,6 +156,7 @@ namespace CarboCircle.data
 
                         //mined elemnent
                         ccme.mined_id = pair.mined_Element.id;
+                        ccme.mined_GUID = carboCircleRevitCommands.revitUniqueId(pair.mined_Element);
                         ccme.mined_humanId = pair.mined_Element.humanId;
                         ccme.mined_Name = pair.mined_Element.name;
                         ccme.mined_standardName = pair.mined_Element.standardName;

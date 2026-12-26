@@ -336,14 +336,26 @@ namespace CarboCircle
 
             if (matchedPair != null)
             {
-                ElementId element1 = matchedPair.mined_id.ToElementId();
-                ElementId element2 = matchedPair.required_id.ToElementId();
+                Element mined = carboCircleRevitCommands.findElement(doc, matchedPair.mined_GUID);
+                Element required = carboCircleRevitCommands.findElement(doc, matchedPair.required_GUID);
                 List<ElementId> elements = new List<ElementId>();
-                elements.Add(element1);
-                elements.Add(element2);
+
+                if (mined != null)
+                    elements.Add(mined.Id);
+
+                if (required != null)
+                    elements.Add(required.Id);
 
                 uidoc.Selection.SetElementIds(elements);
                 uidoc.RefreshActiveView();
+
+                if (mined == null || required == null)
+                {
+                    string which = mined == null && required == null ? "Neither member of this pair is"
+                        : mined == null ? "The existing member of this pair is not" : "The new member of this pair is not";
+
+                    TaskDialog.Show("Select pair", which + " in the model that is open: \"" + doc.Title + "\". It is in another model, or was deleted.");
+                }
 
             }
 
@@ -353,11 +365,11 @@ namespace CarboCircle
         {
             try
             {
-                bool ok = carboCircleRevitCommands.visualiseElements(uiapp, activeProject);
+                carboCircleRevitCommands.visualiseElements(uiapp, activeProject);
             }
             catch (Exception ex)
             {
-
+                TaskDialog.Show("CarboCircle", "The elements could not be coloured: " + ex.Message);
             }
         }
 

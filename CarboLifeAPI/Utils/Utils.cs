@@ -1070,5 +1070,29 @@ namespace CarboLifeAPI
 
             return false;
         }
+
+        /// <summary>
+        /// Whether a text is the unique id Revit gives an element: a GUID with the element id in
+        /// eight more digits behind it. An IFC or csv file can put anything in the same place.
+        /// </summary>
+        public static bool IsRevitUniqueId(string text)
+        {
+            return text != null && System.Text.RegularExpressions.Regex.IsMatch(text,
+                @"\A[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}-[0-9a-fA-F]{8}\z");
+        }
+
+        /// <summary>
+        /// At most so many items, spread evenly over the list, the first and the last always
+        /// among them.
+        /// </summary>
+        public static List<T> SpreadEvenly<T>(IList<T> items, int most)
+        {
+            if (items.Count <= most)
+                return items.ToList();
+
+            return Enumerable.Range(0, most)
+                .Select(i => items[(int)Math.Round(i * (items.Count - 1) / (double)(most - 1))])
+                .ToList();
+        }
     }
 }

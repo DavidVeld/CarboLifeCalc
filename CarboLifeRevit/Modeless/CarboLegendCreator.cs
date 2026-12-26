@@ -600,6 +600,10 @@ namespace CarboLifeRevit
             //Get Sorted List
             List<CarboValues> SortedList = uniquValues.OrderBy(o => o.Value).ToList();
 
+            //One box per value got thinner than the shortest line Revit draws, and the legend then
+            //had no boxes at all. Forty of 3 mm show the same range.
+            SortedList = Utils.SpreadEvenly(SortedList, 40);
+
             int totalDataPoint = SortedList.Count;
             double y_offset = totalHeight / totalDataPoint;
             double x_text_offset = 0.11;
@@ -663,7 +667,7 @@ namespace CarboLifeRevit
                 liney = liney - (5 / 304.8);
             }
 
-            double endy = 0;
+            double endy = liney;
 
             try
             {
