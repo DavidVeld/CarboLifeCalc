@@ -12,6 +12,7 @@
                 <ResourceDictionary Source="MyStyles.xaml"/>
                 <ResourceDictionary Source="MyDataGrid.xaml"/>
             </ResourceDictionary.MergedDictionaries>
+            <local:NumberConverter x:Key="Number"/>
         </ResourceDictionary>
     </Window.Resources>
 
@@ -48,20 +49,20 @@
                 <DataGridTextColumn Width="1*" MinWidth="100" Header="Name" Binding="{Binding Path=Name, Mode=TwoWay}" IsReadOnly="False" FontSize="10"/>
                 <DataGridTextColumn Width="1*" MinWidth="100" Header="Category" Binding="{Binding Path=Category}" IsReadOnly="False" FontSize="10" />
                 <DataGridTextColumn Width="1*" MinWidth="100" Header="Description" Binding="{Binding Path=Description, Mode=TwoWay}" IsReadOnly="False"/>
-                <DataGridTextColumn Width="1*" MinWidth="100" Header="Density" Binding="{Binding Path=Density, Mode=TwoWay}" IsReadOnly="False"/>
-                <DataGridTextColumn Width="1*" MinWidth="90" Header="WasteFactor" Binding="{Binding Path=WasteFactor}" IsReadOnly="False"/>
+                <DataGridTextColumn Width="1*" MinWidth="100" Header="Density" Binding="{Binding Path=Density, Mode=TwoWay, Converter={StaticResource Number}}" IsReadOnly="False"/>
+                <DataGridTextColumn Width="1*" MinWidth="90" Header="WasteFactor" Binding="{Binding Path=WasteFactor, Converter={StaticResource Number}}" IsReadOnly="False"/>
                 <DataGridTextColumn Width="1*" MinWidth="90" Header="Grade" Binding="{Binding Path=Grade, Mode=TwoWay}" IsReadOnly="False"/>
                 <DataGridTextColumn Width="1*" MinWidth="90" Header="EPDurl" Binding="{Binding Path=EPDurl, Mode=TwoWay}" IsReadOnly="False" FontSize="10" />
 
                 <DataGridTextColumn MinWidth="50" Header="ECI" Binding="{Binding Path=ECI}" IsReadOnly="True"/>
-                <DataGridTextColumn MinWidth="50" Header="A1A3" Binding="{Binding Path=ECI_A1A3, Mode=TwoWay}" IsReadOnly="False" Visibility="Visible"/>
-                <DataGridTextColumn MinWidth="50" Header="A4" Binding="{Binding Path=ECI_A4, Mode=TwoWay}" IsReadOnly="False" Visibility="Visible"/>
-                <DataGridTextColumn MinWidth="50" Header="A5" Binding="{Binding Path=ECI_A5, Mode=TwoWay}" IsReadOnly="False"/>
-                <DataGridTextColumn MinWidth="50" Header="B1B5" Binding="{Binding Path=ECI_B1B5, Mode=TwoWay}" IsReadOnly="False"/>
-                <DataGridTextColumn MinWidth="50" Header="C1C4" Binding="{Binding Path=ECI_C1C4, Mode=TwoWay}" IsReadOnly="False"/>
-                <DataGridTextColumn MinWidth="50" Header="D" Binding="{Binding Path=ECI_D, Mode=TwoWay}" IsReadOnly="False"/>
-                <DataGridTextColumn MinWidth="50" Header="Seq" Binding="{Binding Path=ECI_Seq, Mode=TwoWay}" IsReadOnly="False"/>
-                <DataGridTextColumn MinWidth="50" Header="Mix" Binding="{Binding Path=ECI_Mix, Mode=TwoWay}" IsReadOnly="False"/>
+                <DataGridTextColumn MinWidth="50" Header="A1A3" Binding="{Binding Path=ECI_A1A3, Mode=TwoWay, Converter={StaticResource Number}}" IsReadOnly="False" Visibility="Visible"/>
+                <DataGridTextColumn MinWidth="50" Header="A4" Binding="{Binding Path=ECI_A4, Mode=TwoWay, Converter={StaticResource Number}}" IsReadOnly="False" Visibility="Visible"/>
+                <DataGridTextColumn MinWidth="50" Header="A5" Binding="{Binding Path=ECI_A5, Mode=TwoWay, Converter={StaticResource Number}}" IsReadOnly="False"/>
+                <DataGridTextColumn MinWidth="50" Header="B1B5" Binding="{Binding Path=ECI_B1B5, Mode=TwoWay, Converter={StaticResource Number}}" IsReadOnly="False"/>
+                <DataGridTextColumn MinWidth="50" Header="C1C4" Binding="{Binding Path=ECI_C1C4, Mode=TwoWay, Converter={StaticResource Number}}" IsReadOnly="False"/>
+                <DataGridTextColumn MinWidth="50" Header="D" Binding="{Binding Path=ECI_D, Mode=TwoWay, Converter={StaticResource Number}}" IsReadOnly="False"/>
+                <DataGridTextColumn MinWidth="50" Header="Seq" Binding="{Binding Path=ECI_Seq, Mode=TwoWay, Converter={StaticResource Number}}" IsReadOnly="False"/>
+                <DataGridTextColumn MinWidth="50" Header="Mix" Binding="{Binding Path=ECI_Mix, Mode=TwoWay, Converter={StaticResource Number}}" IsReadOnly="False"/>
 
             </DataGrid.Columns>
         </DataGrid>

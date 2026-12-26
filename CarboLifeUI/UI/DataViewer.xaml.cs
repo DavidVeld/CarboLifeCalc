@@ -20,6 +20,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace CarboLifeUI.UI
 {
@@ -419,28 +420,96 @@ namespace CarboLifeUI.UI
         //had anyone connected it.
 
         /// <summary>
-        /// The text a cell held when its editor opened. Opening a cell and leaving it without
+        /// The text a cell held before its editor opened. Opening a cell and leaving it without
         /// typing still ends an edit, and the volume warning below used to fire for that too.
         /// </summary>
         private string cellTextAtEditStart = null;
 
-        private void Dgv_Overview_PreparingCellForEdit(object sender, DataGridPreparingCellForEditEventArgs e)
+        private bool isEditingCell = false;
+
+        /// <summary>A cell was changed and what depends on it is not on screen yet.</summary>
+        private bool refreshAfterEdit = false;
+
+        private void Dgv_Overview_BeginningEdit(object sender, DataGridBeginningEditEventArgs e)
         {
-            TextBox t = e.EditingElement as TextBox;
+            //From the cell, not from the editor: when typing opens it, the first key is in there.
+            TextBlock t = e.Column.GetCellContent(e.Row) as TextBlock;
             cellTextAtEditStart = t == null ? null : t.Text;
+            isEditingCell = true;
+        }
+
+        /// <summary>
+        /// Brings the other rows and the total in line with a cell that was changed: the
+        /// reinforcement goes by the volume of its concrete, and every row has a share of the
+        /// total. Not while the user is in the next cell, the edit there ends with this too.
+        /// </summary>
+        private void RefreshAfterEdit()
+        {
+            if (refreshAfterEdit == false || isEditingCell == true)
+                return;
+
+            refreshAfterEdit = false;
+
+            bool hadFocus = dgv_Overview.IsKeyboardFocusWithin;
+            DataGridColumn column = dgv_Overview.CurrentCell.Column;
+            CarboGroup row = dgv_Overview.CurrentCell.Item as CarboGroup;
+            RowKey key = row == null ? new RowKey() : KeyOf(row);
+
+            ApplyAndRefresh();
+
+            if (hadFocus == true && row != null && column != null)
+                FocusCell(rows.FirstOrDefault(r => KeyOf(r).Equals(key)), column);
+        }
+
+        /// <summary>Puts the keyboard back in a cell, so typing goes on where it was.</summary>
+        private void FocusCell(CarboGroup row, DataGridColumn column)
+        {
+            if (row == null)
+                return;
+
+            dgv_Overview.ScrollIntoView(row, column);
+            dgv_Overview.UpdateLayout();
+            dgv_Overview.CurrentCell = new DataGridCellInfo(row, column);
+
+            FrameworkElement content = column.GetCellContent(row);
+            DataGridCell cell = content == null ? null : content.Parent as DataGridCell;
+
+            if (cell != null)
+                cell.Focus();
         }
 
         private void Dgv_Overview_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)
+        {
+            ApplyCell(e);
+
+            isEditingCell = false;
+
+            //After the binding, which writes a description or a category when this is done, and before
+            //the undo step, which has to have the new totals in it.
+            Dispatcher.BeginInvoke(new Action(RefreshAfterEdit), DispatcherPriority.Loaded);
+        }
+
+        private void ApplyCell(DataGridCellEditEndingEventArgs e)
         {
             //Escape: nothing to apply and nothing to warn about.
             if (e.EditAction == DataGridEditAction.Cancel)
                 return;
 
-            //Opened and left without typing. Still run through below, because the commit writes
-            //the rounded display value back and the group has to be recalculated from its
-            //elements, but nobody tried to override anything, so there is nothing to warn about.
+            //Opened and left without typing. The cell shows a rounded number, so what is in the box
+            //is not written back either.
             TextBox editedBox = e.EditingElement as TextBox;
-            bool textUnchanged = editedBox != null && cellTextAtEditStart != null && editedBox.Text == cellTextAtEditStart;
+
+            if (editedBox != null && cellTextAtEditStart != null && editedBox.Text == cellTextAtEditStart)
+            {
+                BindingExpression binding = editedBox.GetBindingExpression(TextBox.TextProperty);
+
+                if (binding != null)
+                    binding.UpdateTarget();
+
+                return;
+            }
+
+            refreshAfterEdit = true;
 
             //The grid shows numbers invariant ("12.345"), so they are read back invariant first.
             //Utils.ConvertMeToDouble defers "12.345" to the machine culture: 12345 on de-DE.
@@ -457,7 +526,7 @@ namespace CarboLifeUI.UI
                     //Part of a group gets a group of its own before it is changed. The row stays on
                     //the same elements, so the edit below, or the binding, reaches only those. The
                     //volume of elements cannot be typed over.
-                    if (textUnchanged == false && dgc.Header.ToString().StartsWith("Volume") == false)
+                    if (dgc.Header.ToString().StartsWith("Volume") == false)
                         CarboLifeProject.GetOwnGroup(carboGroup);
 
                     if (t != null)
@@ -481,8 +550,7 @@ namespace CarboLifeUI.UI
                         {
                             if (carboGroup.AllElements.Count > 0)
                             {
-                                if (textUnchanged == false)
-                                    MessageBox.Show("The volume of this group is calculated using the elements' volumes extracted from the 3D model," + Environment.NewLine + " you need to purge the elements before overriding the volume");
+                                MessageBox.Show("The volume of this group is calculated using the elements' volumes extracted from the 3D model," + Environment.NewLine + " you need to purge the elements before overriding the volume");
                                 carboGroup.CalculateTotals();
 
                                 //System.Threading.Thread.Sleep(500);

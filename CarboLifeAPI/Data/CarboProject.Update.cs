@@ -362,7 +362,7 @@ namespace CarboLifeAPI.Data
 
                 foreach (CarboElement element in uncovered)
                 {
-                    CarboElement line = getAllowanceElement(element, allowance.Line.Material, allowance.Line.Origin, allowance.Line.rcDensity);
+                    CarboElement line = getAllowanceElementLike(element, allowance.Line);
                     line.JoinGroupOf(allowance.Line);
                     elementList.AddToGroup(line);
                 }
@@ -392,27 +392,10 @@ namespace CarboLifeAPI.Data
 
                 foreach (KeyValuePair<CarboGroupOrigin, CarboMaterial> allowance in materials)
                 {
-                    CarboGroup newAllowance = null;
+                    if (GetsAllowance(parent.Material.Category, allowance.Key) == false)
+                        continue;
 
-                    if (allowance.Key == CarboGroupOrigin.Reinforcement &&
-                        SameMaterialCategory(parent.Material.Category, RevitImportSettings.RCMaterialCategory))
-                    {
-                        newAllowance = getRCGroup(parent, allowance.Value);
-                    }
-                    else if (allowance.Key == CarboGroupOrigin.SteelConnection &&
-                        RevitImportSettings.SteelConnectionPercentage > 0 &&
-                        SameMaterialCategory(parent.Material.Category, RevitImportSettings.SteelMaterialCategory))
-                    {
-                        newAllowance = getConnectionGroup(parent, allowance.Value, RevitImportSettings.SteelConnectionPercentage,
-                            CarboGroupCategories.SteelConnections, "steel", CarboGroupOrigin.SteelConnection);
-                    }
-                    else if (allowance.Key == CarboGroupOrigin.TimberConnection &&
-                        RevitImportSettings.TimberConnectionPercentage > 0 &&
-                        SameMaterialCategory(parent.Material.Category, RevitImportSettings.TimberMaterialCategory))
-                    {
-                        newAllowance = getConnectionGroup(parent, allowance.Value, RevitImportSettings.TimberConnectionPercentage,
-                            CarboGroupCategories.TimberConnections, "timber", CarboGroupOrigin.TimberConnection);
-                    }
+                    CarboGroup newAllowance = getAllowanceGroup(parent, allowance.Value, allowance.Key);
 
                     if (newAllowance != null)
                         newAllowances.Add(newAllowance);
@@ -444,6 +427,15 @@ namespace CarboLifeAPI.Data
             }
         }
 
+        /// <summary>A line for one element, at the rate of another line of the same allowance.</summary>
+        private static CarboElement getAllowanceElementLike(CarboElement ce, CarboElement line)
+        {
+            CarboElement result = getAllowanceElement(ce, line.Material, line.Origin, line.AllowanceRate);
+
+            result.rcDensity = line.rcDensity;
+            return result;
+        }
+
         /// <summary>
         /// The allowance of one group, made again for a group that was made after it.
         /// </summary>
@@ -458,7 +450,7 @@ namespace CarboLifeAPI.Data
                 return getRCGroup(parent, line.Material);
 
             List<CarboElement> lines = parent.Lines
-                .Select(ce => getAllowanceElement(ce, line.Material, line.Origin, line.rcDensity)).ToList();
+                .Select(ce => getAllowanceElementLike(ce, line)).ToList();
 
             foreach (CarboElement element in lines)
                 element.JoinGroupOf(line);
@@ -466,12 +458,13 @@ namespace CarboLifeAPI.Data
             CarboGroup result = new CarboGroup(null, lines, false);
             result.SubCategory = parent.SubCategory;
 
-            //An allowance's correction is its parent's with its own share behind it. One that does
-            //not start that way was typed in by the user, and is kept as it is.
+            //An allowance from an older file without a rate has its parent's correction with its own
+            //share behind it. One that does not start that way was typed in by the user, and is
+            //kept as it is.
             string sourceCorrection = source.Correction ?? "";
             string correction = line.Correction ?? "";
 
-            if (correction.StartsWith(sourceCorrection, StringComparison.Ordinal) == true)
+            if (line.AllowanceRate == null && correction.StartsWith(sourceCorrection, StringComparison.Ordinal) == true)
                 result.Correction = (parent.Correction ?? "") + correction.Substring(sourceCorrection.Length);
 
             const string substructureNote = " (Substructure)";
