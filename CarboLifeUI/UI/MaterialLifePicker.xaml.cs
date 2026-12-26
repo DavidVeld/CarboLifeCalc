@@ -196,7 +196,7 @@ namespace CarboLifeUI.UI
     + inUseProperties.B5 + " + "
     + inUseProperties.B6 + " + "
     + inUseProperties.B7 + " = " +
-    Math.Round(inUseProperties.totalECI ,3) + " kgCO₂/kg ( x " + inUseProperties.B4 + " )" ;
+    Math.Round(inUseProperties.totalECI ,3) + " kgCO₂/kg, and " + Math.Max(0, inUseProperties.B4 - 1) + " replacement(s)";
                 }
             }
         }

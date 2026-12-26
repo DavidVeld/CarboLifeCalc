@@ -43,7 +43,7 @@
         <Label Grid.Column="1" Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource baseStyleTitle}">Use Stage (B1-B7) - WIP</Label>
 
         <TextBox Grid.Column="2" Margin="0,0,0,0" Grid.Row="2" VerticalAlignment="Top" HorizontalAlignment="Left" Style="{StaticResource baseStyle}" AcceptsReturn="True" IsReadOnly="True" Height="41" TextWrapping="Wrap">
-            The values below define the carbon emissions associated with the operational phase during the full lifespan of the asset. If a component needs replacing, the B4 value will multiply the entire A1-C4 by that factor.</TextBox>
+            The emissions of the use stage over the full life of the asset, counted when B1-B7 is switched on. Every build after the first one adds its A1-A5 and C1-C4 to B4.</TextBox>
 
 
         <GroupBox Grid.Column="2" Margin="0,0,10,0" Grid.Row="3" Header="[B1] In use emissions" Style="{StaticResource baseStyleBold}" Grid.RowSpan="1">
@@ -136,7 +136,7 @@
 
                 <Label Grid.Column="1" Margin="0,107,500,0" Grid.Row="1" Height="28" VerticalAlignment="Top" Style="{StaticResource baseStyle}">B4 Factor:</Label>
                 <TextBox Name="txt_B4Factor" Grid.Column="1" Grid.Row="1" Margin="150,107,0,0" Height="25" Width="75" HorizontalAlignment="Left" VerticalAlignment="Top" Style="{StaticResource textboxReadOnlyStyle}" IsReadOnly="True" Background="LightGray"></TextBox>
-                <Label Grid.Column="1" Margin="230,107,0,0" Grid.Row="1" Height="28" VerticalAlignment="Top" HorizontalAlignment="Left" Style="{StaticResource baseStyle}">x Replaced</Label>
+                <Label Grid.Column="1" Margin="230,107,0,0" Grid.Row="1" Height="28" VerticalAlignment="Top" HorizontalAlignment="Left" Style="{StaticResource baseStyle}">x Built</Label>
 
             </Grid>
         </GroupBox>

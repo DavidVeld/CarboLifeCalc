@@ -461,7 +461,11 @@ namespace CarboLifeAPI.Data
         public double getTotalA1A3 { get { return PhaseTotal(e => e.Material.ECI_A1A3); } }
         public double getTotalA4 { get { return PhaseTotal(e => e.Material.ECI_A4); } }
         public double getTotalA5 { get { return PhaseTotal(e => e.Material.ECI_A5); } }
-        public double getTotalB1B7 { get { return PhaseTotal(e => (e.Material.ECI_B1B5 + e.inUseProperties.totalECI)); } }
+        public double getTotalB1B7 { get { return PhaseTotal(e => e.Material.ECI_B1B5 + e.inUseProperties.totalECI) + getTotalB4; } }
+
+        /// <summary>The replacements. They are part of B1-B7.</summary>
+        public double getTotalB4 { get { return PhaseTotal(e => e.inUseProperties.GetReplacementECI(e.Material)); } }
+
         public double getTotalC1C4 { get { return PhaseTotal(e => e.Material.ECI_C1C4); } }
         public double getTotalD { get { return PhaseTotal(e => e.Material.ECI_D); } }
         public double getTotalSeq { get { return PhaseTotal(e => e.Material.ECI_Seq); } }
@@ -469,7 +473,13 @@ namespace CarboLifeAPI.Data
 
         private double PhaseTotal(Func<CarboElement, double> perKilogram)
         {
-            return Sum(e => e.Mass == 0 || e.Material == null ? 0 : e.Mass * perKilogram(e) * e.inUseProperties.B4);
+            return Sum(e => e.Mass == 0 || e.Material == null ? 0 : e.Mass * perKilogram(e));
+        }
+
+        /// <summary>The replacements that are done by a year of the building's life, in kgCO₂e.</summary>
+        internal double GetReplacementsBy(int year, int buildingLife)
+        {
+            return PhaseTotal(e => e.inUseProperties.GetReplacementECI(e.Material, year, buildingLife));
         }
 
         private double Sum(Func<CarboElement, double> value)

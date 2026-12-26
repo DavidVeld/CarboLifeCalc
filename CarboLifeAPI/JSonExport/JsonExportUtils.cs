@@ -224,10 +224,7 @@ namespace CarboLifeAPI
             if (material == null)
                 return JsCe;
 
-            //B4 multiplies the carbon, not the mass, exactly as in CarboGroup.getTotalXX.
-            double b4 = 1;
-            if (grp.inUseProperties != null)
-                b4 = grp.inUseProperties.B4;
+            CarboB1B7Properties inUse = grp.inUseProperties;
 
             JsCe.Density = material.Density;
             JsCe.Grade = material.Grade;
@@ -236,16 +233,17 @@ namespace CarboLifeAPI
             if (mass == 0)
                 mass = ce.Volume_Total * JsCe.Density;
 
-            JsCe.EC_A1A3_Total = mass * material.ECI_A1A3 * b4;
-            JsCe.EC_A4_Total = mass * material.ECI_A4 * b4;
-            JsCe.EC_A5_Total = mass * material.ECI_A5 * b4;
-            JsCe.EC_B1B7_Total = mass * (material.ECI_B1B5 + (grp.inUseProperties == null ? 0 : grp.inUseProperties.totalECI)) * b4;
-            JsCe.EC_C1C4_Total = mass * material.ECI_C1C4 * b4;
-            JsCe.EC_D_Total = mass * material.ECI_D * b4;
-            JsCe.EC_Sequestration_Total = mass * material.ECI_Seq * b4;
+            JsCe.EC_A1A3_Total = mass * material.ECI_A1A3;
+            JsCe.EC_A4_Total = mass * material.ECI_A4;
+            JsCe.EC_A5_Total = mass * material.ECI_A5;
+            JsCe.EC_B4_Total = mass * inUse.GetReplacementECI(material);
+            JsCe.EC_B1B7_Total = mass * (material.ECI_B1B5 + inUse.totalECI) + JsCe.EC_B4_Total;
+            JsCe.EC_C1C4_Total = mass * material.ECI_C1C4;
+            JsCe.EC_D_Total = mass * material.ECI_D;
+            JsCe.EC_Sequestration_Total = mass * material.ECI_Seq;
             //getTotalMix folds the group's manual addition in with the material's
             //Mix, so the per element figures add back up to the group figure.
-            JsCe.EC_Mix_Total = mass * (material.ECI_Mix + grp.Additional) * b4;
+            JsCe.EC_Mix_Total = mass * (material.ECI_Mix + grp.Additional);
 
             return JsCe;
         }
@@ -361,7 +359,7 @@ namespace CarboLifeAPI
 
             //Running project totals, summed from the same per element figures that go into the
             //products, so the three levels of the file agree with each other.
-            double a1a3 = 0, a4 = 0, a5 = 0, b1b7 = 0, c1c4 = 0, d = 0, seq = 0, mix = 0;
+            double a1a3 = 0, a4 = 0, a5 = 0, b1b7 = 0, b4 = 0, c1c4 = 0, d = 0, seq = 0, mix = 0;
 
             foreach (CarboGroup grp in carboProject.getGroupList)
             {
@@ -381,6 +379,7 @@ namespace CarboLifeAPI
                 a4 += grp.getTotalA4;
                 a5 += grp.getTotalA5;
                 b1b7 += grp.getTotalB1B7;
+                b4 += grp.getTotalB4;
                 c1c4 += grp.getTotalC1C4;
                 d += grp.getTotalD;
                 seq += grp.getTotalSeq;
@@ -399,7 +398,7 @@ namespace CarboLifeAPI
             if (carboProject.calculateC == true)
                 c1c4 += carboProject.C1Global * 1000;
 
-            lcaxProject.Results = buildGwpResults(carboProject, a1a3, a4, a5, b1b7, c1c4, d, seq, mix, a0Global, b6Global);
+            lcaxProject.Results = buildGwpResults(carboProject, a1a3, a4, a5, b1b7, b4, c1c4, d, seq, mix, a0Global, b6Global);
 
             lcaxProject.MetaData = new Dictionary<string, string>();
             addMeta(lcaxProject.MetaData, "projectNumber", carboProject.Number);
@@ -466,9 +465,13 @@ namespace CarboLifeAPI
             if (carboProject.calculateA5 == true)
                 stages.Add(LifeCycleStage.A5);
 
-            //The application holds B1 to B5 as one number, so it is reported against b1.
+            //The application holds B1 to B5 as one number, so it is reported against b1. Only the
+            //replacements are known by themselves.
             if (carboProject.calculateB == true)
+            {
                 stages.Add(LifeCycleStage.B1);
+                stages.Add(LifeCycleStage.B4);
+            }
 
             if (carboProject.calculateB67 == true)
                 stages.Add(LifeCycleStage.B6);
@@ -488,7 +491,7 @@ namespace CarboLifeAPI
         /// part on its own. Values are absolute kgCO2e.
         /// </summary>
         private static Dictionary<string, Dictionary<string, double?>> buildGwpResults(CarboProject carboProject,
-            double a1a3, double a4, double a5, double b1b7, double c1c4, double d, double seq, double mix,
+            double a1a3, double a4, double a5, double b1b7, double b4, double c1c4, double d, double seq, double mix,
             double a0Global = 0, double b6Global = 0)
         {
             Dictionary<string, double?> gwp = new Dictionary<string, double?>();
@@ -530,7 +533,10 @@ namespace CarboLifeAPI
                 gwp.Add(LcaxKey.Of(LifeCycleStage.A5), a5);
 
             if (carboProject.calculateB == true)
-                gwp.Add(LcaxKey.Of(LifeCycleStage.B1), b1b7);
+            {
+                gwp.Add(LcaxKey.Of(LifeCycleStage.B1), b1b7 - b4);
+                gwp.Add(LcaxKey.Of(LifeCycleStage.B4), b4);
+            }
 
             if (b6Global != 0)
                 gwp.Add(LcaxKey.Of(LifeCycleStage.B6), b6Global);
@@ -658,7 +664,7 @@ namespace CarboLifeAPI
             assembly.Unit = Unit.M3;
 
             assembly.Results = buildGwpResults(carboProject,
-                grp.getTotalA1A3, grp.getTotalA4, grp.getTotalA5, grp.getTotalB1B7,
+                grp.getTotalA1A3, grp.getTotalA4, grp.getTotalA5, grp.getTotalB1B7, grp.getTotalB4,
                 grp.getTotalC1C4, grp.getTotalD, grp.getTotalSeq, grp.getTotalMix);
 
             assembly.MetaData = new Dictionary<string, string>();
@@ -743,7 +749,7 @@ namespace CarboLifeAPI
             product.ReferenceServiceLife = serviceLife > 0 ? (long)Math.Round(serviceLife) : 0;
 
             product.Results = buildGwpResults(carboProject,
-                jsCe.EC_A1A3_Total, jsCe.EC_A4_Total, jsCe.EC_A5_Total, jsCe.EC_B1B7_Total,
+                jsCe.EC_A1A3_Total, jsCe.EC_A4_Total, jsCe.EC_A5_Total, jsCe.EC_B1B7_Total, jsCe.EC_B4_Total,
                 jsCe.EC_C1C4_Total, jsCe.EC_D_Total, jsCe.EC_Sequestration_Total, jsCe.EC_Mix_Total);
 
             product.MetaData = new Dictionary<string, string>();
@@ -1370,7 +1376,11 @@ namespace CarboLifeAPI
                 ? "The total is the same as in the file: " + inFile.ToString("N2", CultureInfo.CurrentCulture) + " tCO2e."
                 : "THE TOTAL IS DIFFERENT. The file says " + inFile.ToString("N2", CultureInfo.CurrentCulture)
                     + " tCO2e, this import adds up to " + imported.ToString("N2", CultureInfo.CurrentCulture)
-                    + " tCO2e. Check the materials and settings before you use it.");
+                    + " tCO2e. Check the materials and settings before you use it."
+                    + (result.getGroupList.Any(g => g.inUseProperties.B4 > 1)
+                        ? " Some elements are replaced during the life of the building. Files of an older Carbo Life"
+                            + " Calculator have those replacements in every stage, here they are in B4 only."
+                        : ""));
         }
 
         private static bool tryReadLcaxNumber(Dictionary<string, string> metaData, string key, out double value)
@@ -1783,6 +1793,7 @@ namespace CarboLifeAPI
             JsCe.EC_A4_Total = grp.getTotalA4;
             JsCe.EC_A5_Total = grp.getTotalA5;
             JsCe.EC_B1B7_Total = grp.getTotalB1B7;
+            JsCe.EC_B4_Total = grp.getTotalB4;
             JsCe.EC_C1C4_Total = grp.getTotalC1C4;
             JsCe.EC_D_Total = grp.getTotalD;
             JsCe.EC_Mix_Total = grp.getTotalMix;

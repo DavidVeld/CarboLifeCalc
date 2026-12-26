@@ -76,12 +76,12 @@ namespace CarboLifeAPI.Data
                 element.CarboMaterialName = material.Name;
 
                 double inUseECI = 0;
-                double replacements = 1;
+                double replacementECI = 0;
 
                 if (element.inUseProperties != null)
                 {
                     inUseECI = options.B ? element.inUseProperties.totalECI : 0;
-                    replacements = element.inUseProperties.B4;
+                    replacementECI = options.B ? element.inUseProperties.GetReplacementECI(material) : 0;
                     element.inUseProperties.totalValue = 0;
                 }
 
@@ -98,10 +98,9 @@ namespace CarboLifeAPI.Data
                 element.Volume_Total = corrected.Of(element.Volume) * (1 + element.Waste / 100) * uncertaintyFactor;
                 element.Mass = element.Volume_Total * material.Density;
 
-                //B4, the replacement count, is NOT applied to the volume or the mass: those
-                //describe the material standing in the building, which is what every report and
-                //export means by them. It belongs to the carbon, here and in CarboGroup.getTotalXX.
-                element.EC = element.Mass * (element.ECI + inUseECI) * replacements;
+                //Replacements are not in the volume or the mass: those describe the material
+                //standing in the building, which is what every report and export means by them.
+                element.EC = element.Mass * (element.ECI + inUseECI + replacementECI);
 
                 if (element.inUseProperties != null)
                     element.inUseProperties.totalValue = element.Mass * inUseECI;

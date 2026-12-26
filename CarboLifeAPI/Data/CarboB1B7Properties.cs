@@ -37,7 +37,8 @@ namespace CarboLifeAPI.Data
         /// </summary>
         public double B3 { get; set; }
         /// <summary>
-        /// Replacement
+        /// How many times it is built during the life of the building: 1 is never replaced, 2 is
+        /// replaced once. What the replacements cost is in GetReplacementECI.
         /// </summary>
         public double B4 { get; set; }
         /// <summary>
@@ -113,7 +114,7 @@ namespace CarboLifeAPI.Data
 
                     calcResult += "One element of this material will last: " + elementdesignlife + " year(s)" + System.Environment.NewLine;
                     calcResult += "The building is intended to last: " + buildingdesignlife + "year" + System.Environment.NewLine;
-                    calcResult += "This element will therefor be : " + B4 + " time(s) replaced." + System.Environment.NewLine;
+                    calcResult += "This element will therefor be : " + B4 + " time(s) built, the first time included." + System.Environment.NewLine;
                     this.name = elementdesignlife + " years design life , " + B4 + " time(s) created";
 
                 }
@@ -134,6 +135,47 @@ namespace CarboLifeAPI.Data
             {
                 this.calcResult = ex.Message;
             }
+        }
+
+        /// <summary>
+        /// The carbon of the replacements, module B4, in kgCO₂e for each kg in the building. The
+        /// first build is in modules A and C. Each replacement is made, brought and built again
+        /// (A1-A5), and what it replaces is taken out (C1-C4).
+        ///
+        /// Whatever modules the project counts: this is all one module, under the B switch. D,
+        /// sequestration and additional carbon are left at the first build.
+        /// </summary>
+        public double GetReplacementECI(CarboMaterial material)
+        {
+            return Replacements * GetBuildECI(material);
+        }
+
+        /// <summary>The part of it that is done by a year of the building's life.</summary>
+        internal double GetReplacementECI(CarboMaterial material, int year, int buildingdesignlife)
+        {
+            return GetReplacementsBy(year, buildingdesignlife) * GetBuildECI(material);
+        }
+
+        private static double GetBuildECI(CarboMaterial material)
+        {
+            return material == null ? 0 : material.ECI_A1A3 + material.ECI_A4 + material.ECI_A5 + material.ECI_C1C4;
+        }
+
+        private double Replacements { get { return Math.Max(0, B4 - 1); } }
+
+        private double GetReplacementsBy(int year, int buildingdesignlife)
+        {
+            if (Replacements == 0)
+                return 0;
+
+            //Evenly over the life when the element's own life does not fit the number, which can be
+            //so when the number was typed in or comes from another file.
+            double life = elementdesignlife;
+
+            if (life <= 0 || life * Replacements >= buildingdesignlife)
+                life = buildingdesignlife / B4;
+
+            return Math.Min(Replacements, Math.Floor(year / life + 1e-9));
         }
 
         internal CarboB1B7Properties Copy()

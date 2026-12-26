@@ -1,5 +1,6 @@
 ﻿using CarboLifeAPI;
 using CarboLifeAPI.Data;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -161,15 +162,16 @@ namespace CarboLifeTests
             group.inUseProperties = inUse;
             group.Additional = 0.5;
             project.calculateAdd = true;
+            project.calculateB = true;
             project.CalculateProject();
 
-            //3000 kg, built twice, at 2 for A1-A3 and 0.5 for what was added.
+            //3000 kg at 2 for A1-A3 and 0.5 for what was added, and its replacement at 2.
             string html = (string)typeof(ReportBuilder).GetMethod("writeReportTable", BindingFlags.NonPublic | BindingFlags.Static)
                 .Invoke(null, new object[] { project });
 
-            Assert.Equal(15, project.getTotalEC(), Precision);
-            Assert.Contains("<B>12000</B>", html);
-            Assert.Contains("<B>3000</B>", html);
+            Assert.Equal(13.5, project.getTotalEC(), Precision);
+            Assert.Equal(3, html.Split(new[] { "<B>6000</B>" }, StringSplitOptions.None).Length);
+            Assert.Contains("<B>1500</B>", html);
         }
 
         [Theory]
