@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace CarboLifeUI.UI
@@ -58,20 +59,35 @@ namespace CarboLifeUI.UI
         }
 
         /// <summary>
-        /// Commits whatever field currently has focus.
+        /// Commits the field the user is in, for everything that can happen without focus leaving
+        /// it: a menu command, closing the window, a button that is Focusable="False".
         ///
-        /// Clicking a button normally takes focus off the box first, so the commit has already
-        /// happened by the time the Click handler runs. Call this from an OK handler when the
-        /// button is Focusable="False", where that does not hold.
+        /// It asks the window rather than the keyboard. An open menu has the keyboard, but it has a
+        /// focus of its own, so the box does not lose its focus to it and commits nothing.
         /// </summary>
-        public static void CommitFocused()
+        public static void CommitFocused(Window window)
         {
-            TextBox box = Keyboard.FocusedElement as TextBox;
+            TextBox box = FocusManager.GetFocusedElement(window) as TextBox;
 
             if (box == null || box.IsReadOnly)
                 return;
 
-            box.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+            DataGrid grid = FindGrid(box);
+
+            if (grid != null)
+                grid.CommitEdit(DataGridEditingUnit.Row, true);
+            else if (box.IsKeyboardFocusWithin)
+                box.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+            else
+                FocusManager.SetFocusedElement(window, null);
+        }
+
+        private static DataGrid FindGrid(DependencyObject element)
+        {
+            while (element != null && element is DataGrid == false)
+                element = VisualTreeHelper.GetParent(element);
+
+            return element as DataGrid;
         }
     }
 

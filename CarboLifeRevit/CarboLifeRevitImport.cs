@@ -189,16 +189,24 @@ namespace CarboLifeRevit
 
                     AppDomain.CurrentDomain.AssemblyResolve += new ResolveEventHandler(CurrentDomain_AssemblyResolve);
 
+                    double openedArea = projectToOpen.Area;
+                    double openedAreaNew = projectToOpen.AreaNew;
+
                     carboCalcProgram.ShowDialog();
 
                     //Undo, Open or an import inside the window replaces the project object, so the
                     //one to carry on with is the window's, not the one handed in.
                     projectToOpen = carboCalcProgram.carboLifeProject;
 
-                    //The GIA may have been corrected in the project settings while the window was
-                    //open. Put it back into the model so the next run starts from it rather than
-                    //measuring the floors again. Quiet on purpose, there is nothing to decide.
-                    WriteGIAParameters(doc, projectToOpen);
+                    //A GIA that was typed into the project settings while the window was open goes
+                    //back into the model, so the next run starts from it rather than measuring the
+                    //floors again. Only that one: written back unasked, a measured estimate would
+                    //be read next time as a GIA somebody had given. Nor the GIA of another project
+                    //that was opened in the window, which is not about this model.
+                    if (carboCalcProgram.IsOtherProject == false)
+                        WriteGIAParameters(doc, projectToOpen,
+                            Math.Abs(projectToOpen.Area - openedArea) > areaTolerance,
+                            Math.Abs(projectToOpen.AreaNew - openedAreaNew) > areaTolerance);
 
                     if (carboCalcProgram.OpenHeatmapOnClose)
                     {
@@ -526,9 +534,11 @@ namespace CarboLifeRevit
         /// Silent throughout: a model without the parameters, or one that cannot be written to,
         /// is left alone.
         /// </summary>
-        private static void WriteGIAParameters(Document doc, CarboProject project)
+        /// <param name="totalChanged">Whether the user changed the total GIA</param>
+        /// <param name="newChanged">Whether the user changed the new GIA</param>
+        private static void WriteGIAParameters(Document doc, CarboProject project, bool totalChanged, bool newChanged)
         {
-            if (doc == null || project == null || doc.IsReadOnly == true)
+            if (doc == null || project == null || doc.IsReadOnly == true || (totalChanged == false && newChanged == false))
                 return;
 
             CarboGroupSettings settings = project.RevitImportSettings;
@@ -546,8 +556,8 @@ namespace CarboLifeRevit
                 Parameter total = GetWritableAreaParameter(projectInfo, settings.GIAParameterName);
                 Parameter areaNew = GetWritableAreaParameter(projectInfo, settings.GIANewParameterName);
 
-                bool writeTotal = NeedsUpdate(total, project.Area);
-                bool writeNew = NeedsUpdate(areaNew, project.AreaNew);
+                bool writeTotal = totalChanged && NeedsUpdate(total, project.Area);
+                bool writeNew = newChanged && NeedsUpdate(areaNew, project.AreaNew);
 
                 if (writeTotal == false && writeNew == false)
                     return;

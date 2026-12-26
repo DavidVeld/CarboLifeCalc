@@ -32,7 +32,7 @@
         </Grid.ColumnDefinitions>
 
         <Menu Grid.Row="1" Grid.Column="1"
-              Background="Transparent" Width="250" HorizontalAlignment="Left" VerticalAlignment="Top" Loaded="Menu_Loaded" >
+              Background="Transparent" Width="250" HorizontalAlignment="Left" VerticalAlignment="Top" Loaded="Menu_Loaded" MenuItem.SubmenuOpened="Menu_SubmenuOpened">
             <MenuItem Header="File" Background="White" Style="{StaticResource formTextStyle}">
                 <MenuItem Name="mnu_newProject" Header="New Project" Click="mnu_newProject_Click" Background="Transparent">
                     <!--

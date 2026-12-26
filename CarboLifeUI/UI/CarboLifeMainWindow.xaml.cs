@@ -41,22 +41,38 @@ namespace CarboLifeUI.UI
         private readonly UiDebouncer undoDebouncer = new UiDebouncer(300);
 
         /// <summary>
-        /// The open project. Assigning it (new, open, import) starts a fresh undo history.
+        /// The project as it was opened or last saved, null when it is not in a file yet.
+        ///
+        /// Comparing with this is how an edit is noticed. A flag set by each edit missed the ones
+        /// nobody had thought of, and was set by every calculation, so by only looking at a page.
+        /// </summary>
+        private byte[] savedState;
+
+        /// <summary>
+        /// The open project. Assigning it (new, open, import) starts a fresh undo history. Set its
+        /// justSaved first when it was read from a file.
         /// </summary>
         public CarboProject carboLifeProject
         {
             get { return carboProject; }
             set
             {
+                IsOtherProject = carboProject != null;
                 AttachProject(value);
                 undoHistory.Clear();
                 undoDebouncer.Poke(RecordUndoStep);
+                savedState = value != null && value.justSaved == true ? GetState() : null;
             }
         }
         /// <summary>
         /// If the app is launched from Revit IsRevit = true to allow extra settings.
         /// </summary>
         public bool IsRevit { get; set; }
+        /// <summary>
+        /// True when the project in the window is not the one it was opened with: another file, a
+        /// new project or an import took its place. Undo does not count, that is the same project.
+        /// </summary>
+        public bool IsOtherProject { get; private set; }
         /// <summary>
         /// If a heat map will be created after exit; set by Build Heatmap. Revit opens the heat
         /// map with carboLifeProject, the project in memory, saved or not.
@@ -236,7 +252,7 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
         private void UndoProject()
         {
             //A value still in a box, or an edit not yet recorded, is the step being undone.
-            CarboUiCommit.CommitFocused();
+            CarboUiCommit.CommitFocused(this);
             undoDebouncer.Cancel();
             RecordUndoStep();
 
@@ -245,7 +261,7 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
 
         private void RedoProject()
         {
-            CarboUiCommit.CommitFocused();
+            CarboUiCommit.CommitFocused(this);
             undoDebouncer.Cancel();
             RecordUndoStep();
 
@@ -269,7 +285,6 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
                 tab_Main.Visibility = Visibility.Hidden;
                 tab_Main.Visibility = Visibility.Visible;
 
-                restored.justSaved = false;
             }
             catch (Exception ex)
             {
@@ -287,8 +302,32 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
             RedoProject();
         }
 
+        /// <summary>
+        /// Every command in the menu is about the project as it is on screen, so what is still in a
+        /// box goes in first.
+        /// </summary>
+        private void Menu_SubmenuOpened(object sender, RoutedEventArgs e)
+        {
+            CarboUiCommit.CommitFocused(this);
+        }
+
+        private byte[] GetState()
+        {
+            carboProject.CalculateProject();
+            return carboProject.ToSnapshot();
+        }
+
+        private bool HasUnsavedChanges()
+        {
+            CarboUiCommit.CommitFocused(this);
+
+            return savedState == null || savedState.SequenceEqual(GetState()) == false;
+        }
+
         private void mnu_Edit_SubmenuOpened(object sender, RoutedEventArgs e)
         {
+            CarboUiCommit.CommitFocused(this);
+
             //An edit made just now may still be waiting on the debouncer.
             undoDebouncer.Cancel();
             RecordUndoStep();
@@ -333,7 +372,7 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
             bool fileSaved = false;
 
             //This bit is a verification code, to make sure the user is given the opportunity to save teh work before continuing:
-            if (carboLifeProject.justSaved == false)
+            if (HasUnsavedChanges() == true)
             {
                 MessageBoxResult result = MessageBox.Show("Do you want to save your project first?", "Warning", MessageBoxButton.YesNoCancel);
                 if (result == MessageBoxResult.Yes)
@@ -381,7 +420,6 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
                 
 
                     carboLifeProject.CalculateProject();
-                    carboLifeProject.justSaved = false;
 
                     tab_Main.Visibility = Visibility.Hidden;
                     tab_Main.Visibility = Visibility.Visible;
@@ -398,7 +436,7 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
             bool fileSaved = false;
 
             //This bit is a verification code, to make sure the user is given the opportunity to save teh work before continuing:
-            if (carboLifeProject.justSaved == false)
+            if (HasUnsavedChanges() == true)
             {
                 MessageBoxResult result = MessageBox.Show("Do you want to save your project first?", "Warning", MessageBoxButton.YesNoCancel);
                 if (result == MessageBoxResult.Yes)
@@ -444,14 +482,11 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
                         if (opened == null)
                             return;
 
+                        opened.justSaved = true;
                         carboLifeProject = opened;
-
-                        carboLifeProject.CalculateProject();
 
                         tab_Main.Visibility = Visibility.Hidden;
                         tab_Main.Visibility = Visibility.Visible;
-
-                        carboLifeProject.justSaved = true;
                     }
                 }
                 catch (Exception ex)
@@ -487,8 +522,8 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
                     bool ok = carboLifeProject.SerializeXML(path);
                     if (ok == true)
                     {
+                        savedState = GetState();
                         MessageBox.Show("Project Saved");
-                        carboLifeProject.justSaved = true;
                         carboLifeProject.filePath = path;
                         return true;
                     }
@@ -632,7 +667,7 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
         {
             bool fileSaved = false;
 
-            if (carboLifeProject.justSaved == false)
+            if (HasUnsavedChanges() == true)
             {
                 MessageBoxResult result = MessageBox.Show("Do you want to save your project first?", "Warning", MessageBoxButton.YesNoCancel);
                 if (result == MessageBoxResult.Yes)
@@ -981,7 +1016,7 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
 
             //Opening an LCAx file replaces whatever is open, so offer to save first, the same
             //as opening a project does.
-            if (carboLifeProject != null && carboLifeProject.justSaved == false)
+            if (carboLifeProject != null && HasUnsavedChanges() == true)
             {
                 MessageBoxResult save = MessageBox.Show("Do you want to save your project first?",
                     "Warning", MessageBoxButton.YesNoCancel);
@@ -1023,14 +1058,14 @@ Alternatively you can purchase IssueBuddyTools and you will find a key to remove
             if (go != MessageBoxResult.Yes)
                 return;
 
+            //Imported, not saved: this project has no file of its own yet.
+            imported.Project.justSaved = false;
             carboLifeProject = imported.Project;
             carboLifeProject.CalculateProject();
 
             tab_Main.Visibility = Visibility.Hidden;
             tab_Main.Visibility = Visibility.Visible;
 
-            //Imported, not saved: this project has no file of its own yet.
-            carboLifeProject.justSaved = false;
             carboLifeProject.filePath = "";
         }
 

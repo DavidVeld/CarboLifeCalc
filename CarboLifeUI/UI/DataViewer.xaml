@@ -167,11 +167,12 @@
 
         <DataGrid x:Name="dgv_Overview" Grid.Row="4" Grid.Column="1" 
                               Margin="5,5,5,5" AutoGenerateColumns="False" ItemsSource="{Binding}" IsReadOnly="False" SelectionChanged="Dgv_Overview_SelectionChanged" 
-                  CanUserDeleteRows="False" CanUserAddRows="False" CanUserReorderColumns="False" CanUserResizeRows="True" CanUserResizeColumns="True" CellEditEnding="Dgv_Overview_CellEditEnding" PreparingCellForEdit="Dgv_Overview_PreparingCellForEdit" HorizontalScrollBarVisibility="Visible"
+                  CanUserDeleteRows="False" CanUserAddRows="False" CanUserReorderColumns="False" CanUserResizeRows="True" CanUserResizeColumns="True" CellEditEnding="Dgv_Overview_CellEditEnding" BeginningEdit="Dgv_Overview_BeginningEdit" HorizontalScrollBarVisibility="Visible"
                   AllowDrop="True" DragOver="Dgv_Overview_DragOver" DragLeave="Dgv_Overview_DragLeave" Drop="Dgv_Overview_Drop">
             <DataGrid.Resources>
                 <local:SumValues x:Key="SumValues"/>
                 <local:RoundTo3DecimalsConverter x:Key="RoundTo3Decimals"/>
+                <local:NumberConverter x:Key="Number"/>
 
                 <!-- The padding only moves the heading in: the columns have to stay under theirs. -->
                 <Style x:Key="HeadingStyle" TargetType="{x:Type GroupItem}">
@@ -234,9 +235,9 @@
                 <!--Volume Correction -->
                 <DataGridTextColumn x:Name="column_Correction" MinWidth="100" Header="Correction &#x0a;[+-*/ Function] " Binding="{Binding Path=Correction, Mode=TwoWay}" IsReadOnly="False" Visibility="Hidden"/>
                 <!--Waste Correction -->
-                <DataGridTextColumn x:Name="column_Waste" MinWidth="100" Header="Waste  &#x0a; [%] " Binding="{Binding Path=Waste, Mode=TwoWay}" IsReadOnly="False" Visibility="Hidden"/>
+                <DataGridTextColumn x:Name="column_Waste" MinWidth="100" Header="Waste  &#x0a; [%] " Binding="{Binding Path=Waste, Mode=TwoWay, Converter={StaticResource Number}}" IsReadOnly="False" Visibility="Hidden"/>
                 <!--Additional Correction -->
-                <DataGridTextColumn x:Name="column_Addition" MinWidth="100" Header="Additional &#x0a;[kgCO₂e/kg] " Binding="{Binding Path=Additional, Mode=TwoWay}" IsReadOnly="False" Visibility="Hidden"/>
+                <DataGridTextColumn x:Name="column_Addition" MinWidth="100" Header="Additional &#x0a;[kgCO₂e/kg] " Binding="{Binding Path=Additional, Mode=TwoWay, Converter={StaticResource Number}}" IsReadOnly="False" Visibility="Hidden"/>
                 <!--Additional Correction -->
                 <DataGridTextColumn x:Name="column_B4" MinWidth="100" Header="Group [B4] &#x0a;[x build] " Binding="{Binding Path=inUseProperties.B4, Mode=TwoWay}" IsReadOnly="True" Visibility="Hidden"/>
                 <DataGridTextColumn x:Name="column_B1B7ECI" MinWidth="100" Header="Group [B1-B7] &#x0a;[kgCO₂e/kg] " Binding="{Binding Path=inUseProperties.totalECI, Mode=TwoWay}" IsReadOnly="True" Visibility="Hidden"/>

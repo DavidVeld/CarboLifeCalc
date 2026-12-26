@@ -324,8 +324,11 @@ namespace CarboLifeAPI
                 digitsAfter++;
             }
 
-            //Exactly three digits is a legitimate thousands group, so it stays ambiguous.
-            return digitsAfter != 3;
+            //Exactly three digits is a legitimate thousands group, so it stays ambiguous. Not behind
+            //a zero, though: nobody writes 225 as "0,225".
+            string before = text.Substring(0, at).TrimStart('+', '-').Trim();
+
+            return digitsAfter != 3 || before == "0" || before == "";
         }
 
         /// <summary>

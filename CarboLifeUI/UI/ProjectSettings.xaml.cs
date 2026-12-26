@@ -194,6 +194,7 @@ namespace CarboLifeUI.UI
             if (editor.isAccepted == true)
             {
                 txt_Desctiption.Text = editor.description;
+                CarboLifeProject.Description = editor.description;
             }
         }
 

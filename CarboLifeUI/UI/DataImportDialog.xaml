@@ -12,6 +12,7 @@
                 <ResourceDictionary Source="MyStyles.xaml"/>
                 <ResourceDictionary Source="MyDataGrid.xaml"/>
             </ResourceDictionary.MergedDictionaries>
+            <local:NumberConverter x:Key="Number"/>
         </ResourceDictionary>
     </Window.Resources>
 
@@ -45,7 +46,7 @@
                 <DataGridTextColumn Width="1*" MinWidth="100" Header="Name" Binding="{Binding Path=Name, Mode=TwoWay}" IsReadOnly="False" FontSize="12"/>
                 <DataGridTextColumn Width="1*" MinWidth="100" Header="Category" Binding="{Binding Path=Category}" IsReadOnly="False" FontSize="12" />
                 <DataGridTextColumn Width="1*" MinWidth="100" Header="Material Name" Binding="{Binding Path=MaterialName, Mode=TwoWay}" IsReadOnly="False" FontSize="12"/>
-                <DataGridTextColumn Width="1*" MinWidth="100" Header="Volume" Binding="{Binding Path=Volume, Mode=TwoWay}" IsReadOnly="False" FontSize="12"/>
+                <DataGridTextColumn Width="1*" MinWidth="100" Header="Volume" Binding="{Binding Path=Volume, Mode=TwoWay, Converter={StaticResource Number}}" IsReadOnly="False" FontSize="12"/>
                 <DataGridCheckBoxColumn Width="1*" MinWidth="100" Header="Is Substructure" Binding="{Binding Path=isSubstructure, Mode=TwoWay}" IsReadOnly="False"/>
                 <DataGridTextColumn Width="1*" MinWidth="100" Header="Level" Binding="{Binding Path=LevelName, Mode=TwoWay}" IsReadOnly="False" FontSize="12"/>
                 <DataGridTextColumn Width="1*" MinWidth="100" Header="AdditionalData" Binding="{Binding Path=AdditionalData, Mode=TwoWay}" IsReadOnly="False" FontSize="12"/>

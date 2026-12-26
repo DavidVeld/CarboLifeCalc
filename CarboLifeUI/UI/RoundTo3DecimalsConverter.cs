@@ -6,18 +6,15 @@ using System.Windows.Data;
 namespace CarboLifeUI.UI
 {
     /// <summary>
-    /// Displays a number rounded to three decimals, so accumulated floating point noise
-    /// does not surface in the grid - a volume summed from model elements arrives as
-    /// 1.9999999 rather than 2.
+    /// A number in a grid or box that can be typed over, with a decimal point or a decimal comma.
     ///
-    /// Trailing zeros are dropped, which matches the DataViewer's RoundValue handler used
-    /// by the Total Volume, Density, Mass and CO2e columns, so a bound column looks the
-    /// same as its neighbours.
+    /// Without a converter WPF reads the text by itself, and takes the comma in "7,5" for a
+    /// thousands separator: 75.
     ///
     /// Safe on a two-way binding: an unparseable edit is refused rather than being turned
     /// into zero.
     /// </summary>
-    public class RoundTo3DecimalsConverter : IValueConverter
+    public class NumberConverter : IValueConverter
     {
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         {
@@ -40,38 +37,39 @@ namespace CarboLifeUI.UI
             if (double.IsNaN(d) || double.IsInfinity(d))
                 return value;
 
-            return Math.Round(d, 3).ToString(CultureInfo.InvariantCulture);
+            return Shown(d).ToString(CultureInfo.InvariantCulture);
+        }
+
+        protected virtual double Shown(double value)
+        {
+            return value;
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         {
-            string text = value as string;
-
-            if (string.IsNullOrWhiteSpace(text))
-                return Binding.DoNothing;
-
             //Invariant first, because Convert above shows the value invariant: on a de-DE or it-IT
             //machine Utils.ConvertMeToDouble read the untouched "12.345" back as 12345. A typed
-            //comma still works through ReadCsvDouble's fallback.
-            //It returns 0 for anything it cannot read, so check that separately - writing a
-            //silent zero into a volume would quietly destroy the row.
-            double parsed = DataExportUtils.ReadCsvDouble(text);
+            //comma still works through TryReadCsvDouble's fallback.
+            double parsed;
 
-            if (parsed == 0 && !looksLikeZero(text))
-                return Binding.DoNothing;
-
-            return parsed;
+            return DataExportUtils.TryReadCsvDouble(value as string, out parsed) ? parsed : Binding.DoNothing;
         }
+    }
 
-        private static bool looksLikeZero(string text)
+    /// <summary>
+    /// Displays a number rounded to three decimals, so accumulated floating point noise
+    /// does not surface in the grid - a volume summed from model elements arrives as
+    /// 1.9999999 rather than 2.
+    ///
+    /// Trailing zeros are dropped, which matches the DataViewer's RoundValue handler used
+    /// by the Total Volume, Density, Mass and CO2e columns, so a bound column looks the
+    /// same as its neighbours.
+    /// </summary>
+    public class RoundTo3DecimalsConverter : NumberConverter
+    {
+        protected override double Shown(double value)
         {
-            foreach (char c in text)
-            {
-                if (c != '0' && c != '.' && c != ',' && c != '-' && c != '+' && !char.IsWhiteSpace(c))
-                    return false;
-            }
-
-            return true;
+            return Math.Round(value, 3);
         }
     }
 }
