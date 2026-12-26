@@ -685,8 +685,8 @@ namespace CarboLifeAPI
         */
 
         /// <summary>
-        /// Writes the selected CSV files. Returns false when nothing was written: the folder is
-        /// missing, the user declined to overwrite, or a file to be written is locked. The
+        /// Writes the selected CSV files. Returns false when one or more were not written: the
+        /// folder is missing, the user declined to overwrite, or a file could not be written. The
         /// caller cannot tell this from the files on disk, as older exports may be sitting there.
         /// reportProgress, if given, receives the overall percentage (0-100) as rows are written,
         /// on the calling thread and only when the percentage changes.
@@ -764,43 +764,51 @@ namespace CarboLifeAPI
 
             fileProgress(0);
 
+            bool written = true;
+
             //if no files were to be overwritten or no exsting files were found, then you woll arrive here:
             if (exportResult == true)
             {
-                CreateResultsCVSFile(carboLifeProject, exportpathResult, fileProgress);
+                written &= CreateResultsCVSFile(carboLifeProject, exportpathResult, fileProgress);
                 filesDone++;
             }
 
             if (exportElements == true)
             {
-                CreateElementsCVSFile(carboLifeProject, exportpathElements, fileProgress);
+                written &= CreateElementsCVSFile(carboLifeProject, exportpathElements, fileProgress);
                 filesDone++;
             }
 
             if (exportMaterials == true)
             {
-                CreateMaterialDatabaseCVSFile(carboLifeProject.CarboDatabase, exportpathMaterials, fileProgress);
+                written &= CreateMaterialDatabaseCVSFile(carboLifeProject.CarboDatabase, exportpathMaterials, fileProgress);
                 filesDone++;
             }
 
             if (exportProject == true)
             {
                 //A single row: nothing to measure inside it.
-                CreateProjectDatabaseCVSFile(carboLifeProject, exportpathProject);
+                written &= CreateProjectDatabaseCVSFile(carboLifeProject, exportpathProject);
                 filesDone++;
             }
 
             //Every file done: this is the 100%.
             fileProgress(0);
 
-            return true;
+            return written;
         }
 
-            // 3. PROCESS ROWS
-private static void CreateProjectCombinedExportCSV(List<CarboProject> projectListToCompareTo, string exportPath, CarboProject baseProject)
+        private static void CreateProjectCombinedExportCSV(List<CarboProject> projectListToCompareTo, string exportPath, CarboProject baseProject)
         {
             if (File.Exists(exportPath) && IsFileLocked(exportPath))
+            {
+                MessageBox.Show("This file is open in another program, close it and try again:"
+                    + Environment.NewLine + Environment.NewLine + exportPath, "File not exported",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
+            }
+
+            List<string> skippedProjects = new List<string>();
 
             // 1. PRE-SCAN: Identify all unique Categories across all projects
             SortedSet<string> allCategories = new SortedSet<string>();
@@ -917,18 +925,28 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
 
                     csvBuilder.Append(row.ToLine());
                 }
-                catch { /* Skip */ }
+                catch (Exception ex)
+                {
+                    skippedProjects.Add(carboLifeProject.Name + ": " + ex.Message);
+                }
             }
 
-            WriteCVSFile(csvBuilder.ToString(), exportPath);
-            MessageBox.Show("Export Complete.");
+            if (WriteCVSFile(csvBuilder.ToString(), exportPath) == false)
+                return;
+
+            if (skippedProjects.Count > 0)
+                MessageBox.Show("The file was written without these projects, which could not be calculated:"
+                    + Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, skippedProjects),
+                    "Export not complete", MessageBoxButton.OK, MessageBoxImage.Warning);
+            else
+                MessageBox.Show("Export Complete.");
         }
 
 
-        private static void CreateProjectDatabaseCVSFile(CarboProject carboLifeProject, string exportPath)
+        private static bool CreateProjectDatabaseCVSFile(CarboProject carboLifeProject, string exportPath)
         {
             if (File.Exists(exportPath) && IsFileLocked(exportPath) == true)
-                return;
+                return false;
 
             StringBuilder fileString = new StringBuilder();
 
@@ -986,7 +1004,7 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
                 Console.WriteLine("An error occurred while writing the file: " + ex.Message);
             }
 
-            WriteCVSFile(fileString.ToString(), exportPath);
+            return WriteCVSFile(fileString.ToString(), exportPath);
 
         }
         private static void CreateProjectTotalsCVSFile(List<CarboProject> projectListToCompareTo, string exportPath, CarboProject baseProject)
@@ -1220,10 +1238,10 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
             target.calculateSeq = baseProject.calculateSeq;
             target.calculateSubStructure = baseProject.calculateSubStructure;
         }
-        private static void CreateResultsCVSFile(CarboProject carboLifeProject, string exportPath, Action<double> fileProgress = null)
+        private static bool CreateResultsCVSFile(CarboProject carboLifeProject, string exportPath, Action<double> fileProgress = null)
         {
             if (File.Exists(exportPath) && IsFileLocked(exportPath) == true)
-                return;
+                return false;
 
             StringBuilder fileString = new StringBuilder();
 
@@ -1318,13 +1336,13 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
                 }
             }
 
-            WriteCVSFile(fileString.ToString(), exportPath);
+            return WriteCVSFile(fileString.ToString(), exportPath);
 
         }
-        private static void CreateElementsCVSFile(CarboProject carboLifeProject, string exportPath, Action<double> fileProgress = null)
+        private static bool CreateElementsCVSFile(CarboProject carboLifeProject, string exportPath, Action<double> fileProgress = null)
         {
             if (File.Exists(exportPath) && IsFileLocked(exportPath) == true)
-                return;
+                return false;
 
             StringBuilder fileString = new StringBuilder();
 
@@ -1406,7 +1424,7 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
                 fileString.Append(row.ToLine());
             }
 
-            WriteCVSFile(fileString.ToString(), exportPath);
+            return WriteCVSFile(fileString.ToString(), exportPath);
 
 }
         public static string CVSFormat(string str)
@@ -1711,7 +1729,8 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
             WriteCVSFile(fileString.ToString(), exportPath);
         }
 
-        public static void WriteCVSFile(string fileString, string exportPath)
+        /// <returns>True when the file is on disk. When it is not, the user has been told why.</returns>
+        public static bool WriteCVSFile(string fileString, string exportPath)
         {
             try
             {
@@ -1719,16 +1738,25 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
                 //kg/m³ in the headers and the £ in the project file arrive as mojibake. Reading
                 //is unaffected: Utils.LoadCSV goes through StreamReader, which detects the mark
                 //and strips it, so the first header still reads as "Id" and not "﻿Id".
-                using (StreamWriter writer = new StreamWriter(exportPath, false, new UTF8Encoding(true)))
+                //
+                //Every row already carries its own line break, so nothing is added at the end.
+                byte[] mark = Encoding.UTF8.GetPreamble();
+                byte[] text = Encoding.UTF8.GetBytes(fileString);
+
+                PathUtils.SaveSafely(exportPath, stream =>
                 {
-                    //Write, not WriteLine: every row already carries its own line break, so
-                    //WriteLine left a blank line on the end of every file.
-                    writer.Write(fileString);
-                }
+                    stream.Write(mark, 0, mark.Length);
+                    stream.Write(text, 0, text.Length);
+                });
+
+                return true;
             }
-            catch (IOException ex)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                MessageBox.Show("An error occurred while writing the file: " + ex.Message);
+                MessageBox.Show("This file could not be written:" + Environment.NewLine + exportPath
+                    + Environment.NewLine + Environment.NewLine + ex.Message,
+                    "File not written", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
             }
         }
 
@@ -1812,15 +1840,7 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
                 }
             }
 
-            try
-            {
-                WriteCVSFile(fileString.ToString(), exportPath);
-            }
-            catch
-            {
-                return false;
-            }
-            return true;
+            return WriteCVSFile(fileString.ToString(), exportPath);
         }
 
         public static List<CarboMaterial> GetMaterialDatabaseFromCVSFile(string importPath)
@@ -1966,15 +1986,7 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
 
             fileString.Append(example.ToLine());
 
-            try
-            {
-                WriteCVSFile(fileString.ToString(), exportPath);
-            }
-            catch
-            {
-                return false;
-            }
-            return true;
+            return WriteCVSFile(fileString.ToString(), exportPath);
         }
         public static List<CarboElement> GetElementsFromCVSFile(string importPath)
         {
@@ -2459,9 +2471,15 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
         public static void ExportToOneClick(CarboProject carboLifeProject, string savePath)
         {
             if (File.Exists(savePath) && IsFileLocked(savePath) == true)
+            {
+                MessageBox.Show("This file is open in another program, close it and try again:"
+                    + Environment.NewLine + Environment.NewLine + savePath, "File not exported",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
+            }
 
-            WriteCVSFile(BuildOneClickCsv(carboLifeProject), savePath);
+            if (WriteCVSFile(BuildOneClickCsv(carboLifeProject), savePath) == false)
+                return;
 
             string xlsxPath;
             string message;
@@ -2597,11 +2615,17 @@ private static void CreateProjectCombinedExportCSV(List<CarboProject> projectLis
         public static void ExportToIstructEClick(CarboProject carboLifeProject, string savePath)
         {
             if (File.Exists(savePath) && IsFileLocked(savePath) == true)
+            {
+                MessageBox.Show("This file is open in another program, close it and try again:"
+                    + Environment.NewLine + Environment.NewLine + savePath, "File not exported",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
+            }
 
             carboLifeProject.CalculateProject();
 
-            WriteCVSFile(BuildIstructECsv(carboLifeProject), savePath);
+            if (WriteCVSFile(BuildIstructECsv(carboLifeProject), savePath) == false)
+                return;
 
             string xlsxPath;
             string message;

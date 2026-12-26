@@ -386,7 +386,8 @@ namespace CarboLifeAPI.Data
         /// Serialises a materialDatabase
         /// </summary>
         /// <param name="fileName">Full path of the .cxml to write; empty writes the configured template.</param>
-        public void SerializeXML(string fileName)
+        /// <returns>True when the file is on disk. When it is not, the user has been told why.</returns>
+        public bool SerializeXML(string fileName)
         {
             //Writes exactly where it is told. A path that did not exist yet used to be swapped for
             //the configured template, so Save As to a new file overwrote the template instead.
@@ -426,10 +427,13 @@ namespace CarboLifeAPI.Data
 
                 //Inside the try: it used to show after the error box too.
                 MessageBox.Show("Database saved to: " + myPath);
+                return true;
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message);
+                MessageBox.Show("The materials could not be saved to: " + myPath + Environment.NewLine
+                    + Environment.NewLine + ex.Message, "Not saved", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
             }
 
         }
@@ -772,135 +776,203 @@ namespace CarboLifeAPI.Data
 
         public bool SyncCSVMaterials(CarboDatabase importedDb, bool deleteMaterials)
         {
+            CsvMaterialImport report;
+            return SyncCSVMaterials(importedDb, deleteMaterials, out report);
+        }
+
+        /// <summary>What SyncCSVMaterials did with the rows, by material name.</summary>
+        public class CsvMaterialImport
+        {
+            public List<string> Updated { get; } = new List<string>();
+            public List<string> Added { get; } = new List<string>();
+            public List<string> Deleted { get; } = new List<string>();
+            /// <summary>Added under another id, because the id of the row belongs to another material.</summary>
+            public List<string> Renumbered { get; } = new List<string>();
+            /// <summary>The material and why its row was not used.</summary>
+            public List<string> Skipped { get; } = new List<string>();
+
+            public string Summary()
+            {
+                StringBuilder text = new StringBuilder();
+
+                text.AppendLine(Updated.Count + " material(s) updated.");
+                text.AppendLine(Added.Count + " material(s) added.");
+
+                if (Deleted.Count > 0)
+                    text.AppendLine(Deleted.Count + " material(s) deleted.");
+
+                AppendNames(text, Renumbered, "Added under a new id, because their id belongs to another material. "
+                    + "If you renamed a material in the file, delete the old one:");
+                AppendNames(text, Skipped, "Not imported:");
+
+                return text.ToString();
+            }
+
+            private static void AppendNames(StringBuilder text, List<string> names, string heading)
+            {
+                const int most = 15;
+
+                if (names.Count == 0)
+                    return;
+
+                text.AppendLine();
+                text.AppendLine(heading);
+
+                foreach (string name in names.Take(most))
+                    text.AppendLine("- " + name);
+
+                if (names.Count > most)
+                    text.AppendLine("- and " + (names.Count - most) + " more");
+            }
+        }
+
+        /// <summary>
+        /// Brings the rows of a material csv into this library.
+        /// </summary>
+        /// <remarks>
+        /// A row belongs to the material with its name. The id alone does not say so: two people
+        /// who start from the same library give their first new material the same id, and one
+        /// person's import then turned the other's brick into timber.
+        /// </remarks>
+        /// <param name="deleteMaterials">Delete the materials that are not in the file. Then an id
+        /// whose old name is not in the file any more is a renamed material.</param>
+        public bool SyncCSVMaterials(CarboDatabase importedDb, bool deleteMaterials, out CsvMaterialImport report)
+        {
+            report = new CsvMaterialImport();
+
             //An empty import is never a legitimate instruction, and with deleteMaterials set it
-            //used to empty the library: Clear() ran first and then there was nothing to put
-            //back. A csv the reader could not make sense of - the wrong column order, or one
-            //Excel re-saved semicolon separated - produced exactly that empty list, and the
-            //method still returned true, so the caller reported success and the editor wrote
-            //the emptied library back over the user's template file.
-            //
-            //Refusing here rather than in the dialog because this is the last point before the
-            //data is gone, and more than one caller reaches it.
+            //would empty the library, which the editor then writes over the user's file. Refused
+            //here because this is the last point before the data is gone.
             if (importedDb == null || importedDb.CarboMaterialList == null || importedDb.CarboMaterialList.Count == 0)
                 return false;
 
-            //validate Ids
-            //One set holding the library's ids AND the incoming rows' ids, so a row numbered here
-            //can collide with neither. Checking only the library let two new rows share an id,
-            //and the merge below, which matches on id, then wrote one over the other.
-            HashSet<int> takenIds = new HashSet<int>(this.CarboMaterialList.Select(cm => cm.Id));
-            takenIds.UnionWith(importedDb.CarboMaterialList.Select(cm => cm.Id));
+            List<CarboMaterial> rows = new List<CarboMaterial>();
+            HashSet<string> names = new HashSet<string>();
 
-            foreach(CarboMaterial cm in importedDb.CarboMaterialList)
+            foreach (CarboMaterial row in importedDb.CarboMaterialList)
             {
-                if(cm.Id == 0)
-                {
-                    cm.Id = getUniqueId(takenIds);
-                }
+                if (string.IsNullOrWhiteSpace(row.Name))
+                    report.Skipped.Add("A row without a name");
+                else if (names.Add(row.Name) == false)
+                    report.Skipped.Add(row.Name + ": in the file more than once, the first row is used");
+                else
+                    rows.Add(row);
             }
 
-            //delete if required
-            if(deleteMaterials == true)
-            {
-                this.CarboMaterialList.Clear();
-                InvalidateMatchIndex();
-            }
-
-            try
-            {
-                //Loop though all materials and update the current ones
-                for (int i = importedDb.CarboMaterialList.Count - 1; i >= 0; i--)
-                {
-                    CarboMaterial newcarboMaterial = importedDb.CarboMaterialList[i];
-                    bool matchfound = false;
-
-                    //Find a match in current database
-                    foreach (CarboMaterial carboMaterial in this.CarboMaterialList)
-                    {
-                        if (newcarboMaterial.Id == carboMaterial.Id)
-                        {
-                            //Copy properties, if different;
-
-                            carboMaterial.Name = newcarboMaterial.Name;
-
-                            carboMaterial.Category = newcarboMaterial.Category;
-
-                            carboMaterial.Description = newcarboMaterial.Description;
-
-                            carboMaterial.Density = newcarboMaterial.Density;
-
-                            carboMaterial.WasteFactor = newcarboMaterial.WasteFactor;
-                            carboMaterial.Grade = newcarboMaterial.Grade;
-                            carboMaterial.EPDurl = newcarboMaterial.EPDurl;
-
-
-                            if (newcarboMaterial.ECI_A1A3 != carboMaterial.ECI_A1A3)
-                            {
-                                carboMaterial.ECI_A1A3_Override = true;
-                                carboMaterial.ECI_A1A3 = newcarboMaterial.ECI_A1A3;
-                            }
-                            if (newcarboMaterial.ECI_A4 != carboMaterial.ECI_A4)
-                            {
-                                carboMaterial.ECI_A4_Override = true;
-                                carboMaterial.ECI_A4 = newcarboMaterial.ECI_A4;
-                            }
-                            if (newcarboMaterial.ECI_A5 != carboMaterial.ECI_A5)
-                            {
-                                carboMaterial.ECI_A5_Override = true;
-                                carboMaterial.ECI_A5 = newcarboMaterial.ECI_A5;
-                            }
-                            if (newcarboMaterial.ECI_B1B5 != carboMaterial.ECI_B1B5)
-                            {
-                                //carboMaterial.ECI_B1B5 = true;
-                                carboMaterial.ECI_B1B5 = newcarboMaterial.ECI_B1B5;
-                            }
-                            if (newcarboMaterial.ECI_C1C4 != carboMaterial.ECI_C1C4)
-                            {
-                                carboMaterial.ECI_C1C4_Override = true;
-                                carboMaterial.ECI_C1C4 = newcarboMaterial.ECI_C1C4;
-                            }
-                            if (newcarboMaterial.ECI_D != carboMaterial.ECI_D)
-                            {
-                                carboMaterial.ECI_D_Override = true;
-                                carboMaterial.ECI_D = newcarboMaterial.ECI_D;
-                            }
-                            if (newcarboMaterial.ECI_Mix != carboMaterial.ECI_Mix)
-                            {
-                                carboMaterial.ECI_Mix_Info = "Imported Value";
-                                carboMaterial.ECI_Mix = newcarboMaterial.ECI_Mix;
-                            }
-                            if (newcarboMaterial.ECI_Seq != carboMaterial.ECI_Seq)
-                            {
-                                carboMaterial.ECI_Seq_Override = true;
-                                carboMaterial.ECI_Seq = newcarboMaterial.ECI_Seq;
-                            }
-
-
-                            matchfound = true;
-                            //next'
-                            break;
-                        }
-                    }
-
-                    //If this part has been reached; 
-                    //the material doesn't exist in the database and a new material will be created:
-                    if (matchfound == false)
-                    {
-                        AddMaterial(newcarboMaterial);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Utils.WriteToLog(ex.Message);
+            if (rows.Count == 0)
                 return false;
+
+            //The library's ids and the incoming rows' ids, so that a new number collides with neither.
+            HashSet<int> takenIds = new HashSet<int>(this.CarboMaterialList.Select(cm => cm.Id).Concat(deletedIds));
+            takenIds.UnionWith(rows.Select(cm => cm.Id));
+
+            HashSet<CarboMaterial> inFile = new HashSet<CarboMaterial>();
+
+            foreach (CarboMaterial row in rows)
+            {
+                CarboMaterial material = this.CarboMaterialList.FirstOrDefault(cm => cm.Name == row.Name);
+                CarboMaterial sameId = row.Id == 0 ? null : this.CarboMaterialList.FirstOrDefault(cm => cm.Id == row.Id);
+
+                if (material == null && deleteMaterials && sameId != null && names.Contains(sameId.Name) == false)
+                    material = sameId;
+
+                if (material != null)
+                {
+                    //The built in material carries nothing, whatever a file says.
+                    if (material.IsSystemEmpty() == false)
+                    {
+                        CopyCsvRow(row, material);
+                        report.Updated.Add(row.Name);
+                    }
+
+                    inFile.Add(material);
+                    continue;
+                }
+
+                if (row.Id <= 0 || sameId != null || deletedIds.Contains(row.Id))
+                {
+                    row.Id = getUniqueId(takenIds);
+
+                    if (sameId != null)
+                        report.Renumbered.Add(row.Name);
+                }
+
+                row.CalculateTotals();
+                this.CarboMaterialList.Add(row);
+                inFile.Add(row);
+                report.Added.Add(row.Name);
+            }
+
+            if (deleteMaterials)
+            {
+                foreach (CarboMaterial cm in this.CarboMaterialList.Where(m => inFile.Contains(m) == false && m.IsSystemEmpty() == false).ToList())
+                {
+                    report.Deleted.Add(cm.Name);
+                    deletedIds.Add(cm.Id);
+                    this.CarboMaterialList.Remove(cm);
+                }
             }
 
             //Rows were added or edited in place, the match index has to be rebuilt.
             InvalidateMatchIndex();
 
-            //success:
             return true;
+        }
+
+        private static void CopyCsvRow(CarboMaterial row, CarboMaterial material)
+        {
+            material.Name = row.Name;
+            material.Category = row.Category;
+            material.Description = row.Description;
+            material.Density = row.Density;
+            material.WasteFactor = row.WasteFactor;
+            material.Grade = row.Grade;
+            material.EPDurl = row.EPDurl;
+
+            if (row.ECI_A1A3 != material.ECI_A1A3)
+            {
+                material.ECI_A1A3_Override = true;
+                material.ECI_A1A3 = row.ECI_A1A3;
+            }
+            if (row.ECI_A4 != material.ECI_A4)
+            {
+                material.ECI_A4_Override = true;
+                material.ECI_A4 = row.ECI_A4;
+            }
+            if (row.ECI_A5 != material.ECI_A5)
+            {
+                material.ECI_A5_Override = true;
+                material.ECI_A5 = row.ECI_A5;
+            }
+            if (row.ECI_B1B5 != material.ECI_B1B5)
+            {
+                material.ECI_B1B5 = row.ECI_B1B5;
+            }
+            if (row.ECI_C1C4 != material.ECI_C1C4)
+            {
+                material.ECI_C1C4_Override = true;
+                material.ECI_C1C4 = row.ECI_C1C4;
+            }
+            if (row.ECI_D != material.ECI_D)
+            {
+                material.ECI_D_Override = true;
+                material.ECI_D = row.ECI_D;
+            }
+            if (row.ECI_Mix != material.ECI_Mix)
+            {
+                material.ECI_Mix_Info = "Imported Value";
+                material.ECI_Mix = row.ECI_Mix;
+            }
+            if (row.ECI_Seq != material.ECI_Seq)
+            {
+                material.ECI_Seq_Override = true;
+                material.ECI_Seq = row.ECI_Seq;
+            }
+
+            //Not CalculateTotals: that works out the figures without an override again, and only
+            //what the file changed may change.
+            material.ECI = material.ECI_A1A3 + material.ECI_A4 + material.ECI_A5 + material.ECI_B1B5
+                + material.ECI_C1C4 + material.ECI_D + material.ECI_Seq + material.ECI_Mix;
         }
     }
 }

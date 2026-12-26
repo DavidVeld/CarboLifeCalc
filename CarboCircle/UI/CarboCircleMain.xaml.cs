@@ -662,14 +662,7 @@ namespace CarboCircle.UI
                 dataCombined.Add(vol.Copy());
             }
 
-            if (path != null)
-            {
-                carboCircleUtils.ExportDataToCSV(dataCombined, path);
-
-            }
-
-
-            if (File.Exists(path))
+            if (path != null && carboCircleUtils.ExportDataToCSV(dataCombined, path))
             {
                 System.Windows.MessageBox.Show("CSV export successful. Click OK to open export directory.", "Success!", MessageBoxButton.OK);
                 System.Diagnostics.Process.Start("explorer.exe", path);
@@ -697,14 +690,7 @@ namespace CarboCircle.UI
                 dataCombined.Add(vol.Copy());
             }
 
-            if (path != null)
-            {
-                carboCircleUtils.ExportDataToCSV(dataCombined, path);
-
-            }
-
-
-            if (File.Exists(path))
+            if (path != null && carboCircleUtils.ExportDataToCSV(dataCombined, path))
             {
                 System.Windows.MessageBox.Show("CSV export successful. Click OK to open export directory.", "Success!", MessageBoxButton.OK);
                 System.Diagnostics.Process.Start("explorer.exe", path);

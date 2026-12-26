@@ -12,10 +12,15 @@ namespace CarboCircle.data
 {
     internal class carboCircleUtils
     {
-        internal static void ExportDataToCSV(List<carboCircleElement> dataCombined, string path)
+        internal static bool ExportDataToCSV(List<carboCircleElement> dataCombined, string path)
         {
             if (File.Exists(path) && DataExportUtils.IsFileLocked(path) == true)
-                return;
+            {
+                MessageBox.Show("This file is open in another program, close it and try again:"
+                    + Environment.NewLine + Environment.NewLine + path, "File not exported",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
 
             //DataExportUtils.CsvLine, the same builder the Carbo Life exports use, so there is
             //one place that decides how a number or a piece of text becomes a csv field. It
@@ -120,8 +125,7 @@ namespace CarboCircle.data
                 }
             }
 
-            DataExportUtils.WriteCVSFile(fileString.ToString(), path);
-
+            return DataExportUtils.WriteCVSFile(fileString.ToString(), path);
 
         }
         internal static List<carboCircleMatchElement> getCarboMatchListSimplified(List<carboCirclePair> carboCircleMatchedPairs)

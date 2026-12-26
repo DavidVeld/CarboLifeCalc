@@ -14,6 +14,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows;
 
 namespace CarboLifeAPI
@@ -37,8 +38,9 @@ namespace CarboLifeAPI
         /// import comes back empty with nothing said. Files this application writes are always
         /// comma separated and are unaffected.
         ///
-        /// A caller that parses numbers should note that a semicolon file almost certainly
-        /// carries comma decimal points too - that is why Excel changed the separator.
+        /// A semicolon file has comma decimals too - that is why Excel changed the separator. Its
+        /// numbers are handed over with a point, so "1,250" is 1.25 for every caller and never
+        /// the 1250 it would be in a comma separated file.
         /// </remarks>
         public static DataTable LoadCSV(string strFilePath, out char separator)
         {
@@ -102,7 +104,7 @@ namespace CarboLifeAPI
 
                         for (int i = 0; i < RowData.Count && i < dt.Columns.Count; i++)
                         {
-                            dr[i] = RowData[i];
+                            dr[i] = separator == ';' ? WithDecimalPoint(RowData[i]) : RowData[i];
                         }
 
                         dt.Rows.Add(dr);
@@ -111,6 +113,20 @@ namespace CarboLifeAPI
                 }
                 return dt;
             }
+        }
+
+        private static readonly Regex DecimalComma =
+            new Regex(@"^\s*[+-]?(\d*|\d{1,3}(\.\d{3})+),\d+([eE][+-]?\d+)?\s*$");
+
+        /// <summary>
+        /// "1,25" and "1.234,5" as "1.25" and "1234.5". Any other text comes back as it is.
+        /// </summary>
+        private static string WithDecimalPoint(string value)
+        {
+            if (value == null || DecimalComma.IsMatch(value) == false)
+                return value;
+
+            return value.Trim().Replace(".", "").Replace(',', '.');
         }
 
         /// <summary>

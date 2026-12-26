@@ -1090,13 +1090,16 @@ namespace CarboLifeUI.UI
                         CarboDatabase db = new CarboDatabase();
                         db = db.DeSerializeXML(templatePath);
 
+                        //Could not be read, and the user has been told.
+                        if (db == null)
+                            return;
+
                         //sync
                         db.SyncMaterials(buffer);
 
                         //save template
-                        db.SerializeXML(templatePath);
-
-                        MessageBox.Show(selectedMaterial.Name + " added to database.");
+                        if (db.SerializeXML(templatePath))
+                            MessageBox.Show(selectedMaterial.Name + " added to database.");
                     }
                     catch(Exception ex)
                     {
@@ -1230,7 +1233,8 @@ namespace CarboLifeUI.UI
                 file.Append(row.ToLine());
             }
 
-            DataExportUtils.WriteCVSFile(file.ToString(), path);
+            if (DataExportUtils.WriteCVSFile(file.ToString(), path) == false)
+                return;
 
             MessageBox.Show(cdb.CarboMaterialList.Count + " material(s) written to:" + Environment.NewLine + path,
                 "Developer export", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1250,7 +1254,8 @@ namespace CarboLifeUI.UI
             {
                 //The result was thrown away, so a refused or failed sync looked identical to a
                 //successful one.
-                bool ok = this.returnedDatabase.SyncCSVMaterials(matImpDia.importedDb, matImpDia.deleteMaterials);
+                CarboDatabase.CsvMaterialImport report;
+                bool ok = this.returnedDatabase.SyncCSVMaterials(matImpDia.importedDb, matImpDia.deleteMaterials, out report);
 
                 if (ok == false)
                 {
@@ -1258,6 +1263,10 @@ namespace CarboLifeUI.UI
                         + "as it was." + Environment.NewLine + Environment.NewLine
                         + "This happens when the file held no readable material rows.",
                         "Import failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                else
+                {
+                    MessageBox.Show(report.Summary(), "Materials imported", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
 
                 ReloadMaterialCategories();
