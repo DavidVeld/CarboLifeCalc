@@ -72,6 +72,12 @@ namespace CarboLifeAPI.Data
         public string ImportedCorrection { get; set; }
         public string ImportedGrade { get; set; }
 
+        /// <summary>The grade from the model, or that of the material when the model has none.</summary>
+        public string ModelGrade
+        {
+            get { return string.IsNullOrWhiteSpace(ImportedGrade) ? Grade : ImportedGrade; }
+        }
+
         /// <summary>
         /// Identifies this record within its project. Id cannot: a layered wall gives several
         /// records with the same Revit id, and each reinforcement allowance repeats its parent's.

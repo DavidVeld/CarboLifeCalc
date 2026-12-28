@@ -129,6 +129,13 @@ namespace CarboLifeUI.UI
             timer.Start();
         }
 
+        /// <summary>Runs a pending call now, for when something is about to use what it changes.</summary>
+        public void Flush()
+        {
+            if (pending != null)
+                OnTick(this, EventArgs.Empty);
+        }
+
         /// <summary>Drops a pending call without running it.</summary>
         public void Cancel()
         {

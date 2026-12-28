@@ -1559,7 +1559,7 @@ namespace CarboLifeAPI.Data
 
         public void UpdateMaterial(CarboGroup TargetGroup, CarboMaterial NewMaterial)
         {
-            if (NewMaterial != null)
+            if (NewMaterial != null && TargetGroup != null)
                 ChangeMaterials(() => ApplyMaterial(TargetGroup, NewMaterial));
 
             justSaved = false;

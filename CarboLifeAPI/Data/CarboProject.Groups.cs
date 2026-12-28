@@ -276,6 +276,8 @@ namespace CarboLifeAPI.Data
             if (moving.Count == 0)
                 return null;
 
+            DivideCorrections(moving);
+
             int id = getNewId();
 
             elementList.RemoveLines(moving);
@@ -300,6 +302,17 @@ namespace CarboLifeAPI.Data
         }
 
         /// <summary>
+        /// Whether groups can become one. Reinforcement and connections are made again from the
+        /// settings, and anything else that was merged into them would be lost with that.
+        /// </summary>
+        public static bool CanMergeGroups(IEnumerable<CarboGroup> groups)
+        {
+            List<CarboGroupOrigin> origins = groups.Select(g => g.Origin).Distinct().ToList();
+
+            return origins.Count == 1 || origins.Any(CarboGroup.IsAllowance) == false;
+        }
+
+        /// <summary>
         /// Makes one group of several, with the settings of the first. Typed volumes are added up.
         /// </summary>
         public CarboGroup MergeGroups(IEnumerable<CarboGroup> groups)
@@ -308,6 +321,9 @@ namespace CarboLifeAPI.Data
 
             if (lines.Count == 0)
                 return null;
+
+            //Before the typed volumes go, which are in what a correction is worked out on.
+            DivideCorrections(lines);
 
             List<CarboElement> typed = lines.Where(e => e.IsTypedVolume).ToList();
 
@@ -325,6 +341,20 @@ namespace CarboLifeAPI.Data
         {
             CarboGroup newCarboGroup = carboGroup.Copy();
             newCarboGroup.Description += "- Copy";
+
+            if (carboGroup.IsPart)
+            {
+                CarboGroup whole = getGroupList.First(g => g.Id == carboGroup.Id);
+                string correction = CorrectionOfPart(whole, carboGroup.Lines);
+
+                if (correction != whole.Correction && carboGroup.Lines.Count < whole.Lines.Count)
+                {
+                    newCarboGroup.Correction = correction;
+
+                    if (string.IsNullOrEmpty(newCarboGroup.CorrectionDescription))
+                        newCarboGroup.CorrectionDescription = "Was " + whole.Correction;
+                }
+            }
 
             AddGroup(newCarboGroup);
         }
@@ -359,7 +389,12 @@ namespace CarboLifeAPI.Data
         public void DeleteGroup(CarboGroup groupToDelete)
         {
             if (groupToDelete.Project == this)
+            {
+                if (groupToDelete.IsPart)
+                    DivideCorrections(groupToDelete.Lines);
+
                 elementList.RemoveLines(groupToDelete.Lines);
+            }
 
             CalculateProject();
         }

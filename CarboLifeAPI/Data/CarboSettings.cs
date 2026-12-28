@@ -36,6 +36,9 @@ namespace CarboLifeAPI.Data
         public bool showDeaths { get; set; }
         public List<CarboColourPreset> colourPresets {get; set;}
         public bool launchCircle { get; set; }
+        /// <summary>The headings of the calculation table, by their names on screen.</summary>
+        public string tableGroupBy { get; set; }
+        public string tableThenBy { get; set; }
 
         public CarboGroupSettings defaultCarboGroupSettings;
         public CarboSettings()
@@ -60,6 +63,8 @@ namespace CarboLifeAPI.Data
             showDeaths = false;
 
             launchCircle = false;
+            tableGroupBy = "";
+            tableThenBy = "";
 
             defaultCarboGroupSettings = new CarboGroupSettings();
 
@@ -78,6 +83,34 @@ namespace CarboLifeAPI.Data
         {
             return SerializeXML();
         }
+
+        /// <summary>
+        /// Keeps the headings of the calculation table for the next time. Without a message when
+        /// that fails: nobody asked to save anything.
+        /// </summary>
+        public static void RememberHeadings(string groupBy, string thenBy)
+        {
+            try
+            {
+                //Not with Load, which has messages of its own.
+                string path = PathUtils.getSettingsFilePath();
+                string problem;
+                bool mayReplace;
+                CarboSettings settings = File.Exists(path) ? PathUtils.ReadSettings<CarboSettings>(path, out problem, out mayReplace) : null;
+
+                if (settings == null || (settings.tableGroupBy == groupBy && settings.tableThenBy == thenBy))
+                    return;
+
+                settings.tableGroupBy = groupBy;
+                settings.tableThenBy = thenBy;
+                PathUtils.SaveSettings(path, settings);
+            }
+            catch (Exception)
+            {
+                //The table goes on without it.
+            }
+        }
+
         private CarboSettings DeSerializeXML()
         {
             string mySettingsPath = PathUtils.getSettingsFilePath();
