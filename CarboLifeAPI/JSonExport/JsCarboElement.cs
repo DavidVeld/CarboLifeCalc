@@ -48,6 +48,8 @@ namespace CarboLifeAPI.Data
         public double EC_A4_Total { get; set; }
         public double EC_A5_Total { get; set; }
         public double EC_B1B7_Total { get; set; }
+        /// <summary>The replacements. They are part of EC_B1B7_Total.</summary>
+        public double EC_B4_Total { get; set; }
         public double EC_C1C4_Total { get; set; }
         public double EC_D_Total { get; set; }
         public double EC_Sequestration_Total { get; set; }

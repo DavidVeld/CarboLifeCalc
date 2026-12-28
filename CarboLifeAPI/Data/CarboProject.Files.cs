@@ -21,7 +21,8 @@ namespace CarboLifeAPI.Data
         internal const string FileRoot = "CarboLifeProject";
 
         //3: the allowances have a rate. Version 2 would leave it out and count them at the full volume.
-        private const int currentFileVersion = 3;
+        //4: the replacements are in module B4. Version 3 would add them to every phase.
+        private const int currentFileVersion = 4;
 
         /// <summary>
         /// Which layout the file has. Raise currentFileVersion when a change means an older version
@@ -64,9 +65,17 @@ namespace CarboLifeAPI.Data
                     }
                 }
 
+                int savedVersion = project.FileVersion;
+
                 project.CompleteReading();
+
+                string note = savedVersion < 4 ? project.GetReplacementNote(Path.GetFileName(myPath)) : "";
+
                 project.filePath = myPath;
                 project.justSaved = false;
+
+                if (note != "")
+                    MessageBox.Show(note, "Replacements (B4)", MessageBoxButton.OK, MessageBoxImage.Information);
 
                 return project;
             }
@@ -106,6 +115,61 @@ namespace CarboLifeAPI.Data
 
             EC = 0;
             Calculate(getCalculationOptions());
+        }
+
+        /// <summary>
+        /// What to tell the user about a file from before version 4. The replacements were added to
+        /// every phase then, whether module B was counted or not, so its figures can be different
+        /// now. Empty when they are not.
+        /// </summary>
+        private string GetReplacementNote(string fileName)
+        {
+            if (elementList.Any(e => e.inUseProperties != null && e.inUseProperties.B4 != 1) == false)
+                return "";
+
+            CalculateProject();
+
+            //What each element had on top of a single build.
+            double extraTotal = 0;
+            double extraUpfront = 0;
+
+            foreach (CarboElement element in elementList.Where(e => e.Mass != 0 && e.Material != null && e.inUseProperties != null))
+            {
+                double extraBuilds = element.inUseProperties.B4 - 1;
+                double inUseECI = calculateB ? element.inUseProperties.totalECI : 0;
+
+                extraTotal += element.Mass * (element.ECI + inUseECI) * extraBuilds;
+                extraUpfront += element.Mass * (element.Material.ECI_A1A3 + element.Material.ECI_A4 + element.Material.ECI_A5) * extraBuilds;
+            }
+
+            double replacements = calculateB ? getGroupList.Sum(g => g.getTotalB4) : 0;
+
+            string total = Change(ECTotal, ECTotal + (extraTotal - replacements) / 1000);
+            string upfront = Change(getUpfrontTotals() / 1000, (getUpfrontTotals() + extraUpfront) / 1000);
+
+            if (total == "" && upfront == "")
+                return "";
+
+            string line = Environment.NewLine;
+
+            return fileName + " has elements that are replaced during the life of the building. The carbon of " +
+                "those replacements is counted in another way now." + line + line +
+                "Before, it was added to every phase, also to the upfront carbon. Now every phase counts the " +
+                "first build only, and the replacements are in module B4, as part of B1-B7." + line + line +
+                "Total: " + (total == "" ? "the same" : total) + line +
+                "Upfront (A0-A5): " + (upfront == "" ? "the same" : upfront) + line + line +
+                (calculateB ? "" : "Module B is switched off in this project, so the replacements are not in " +
+                    "the total. Switch on B1-B7 to count them." + line + line) +
+                "You see this message until the project is saved.";
+        }
+
+        /// <summary>"10.00 tCO₂e, it was 20.00", or empty when that would show the same number twice.</summary>
+        private static string Change(double now, double before)
+        {
+            string nowText = now.ToString("N2");
+            string beforeText = before.ToString("N2");
+
+            return nowText == beforeText ? "" : nowText + " tCO₂e, it was " + beforeText;
         }
 
         /// <summary>Numbers the materials in use, ready to be written.</summary>

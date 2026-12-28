@@ -70,6 +70,8 @@ namespace CarboLifeAPI.Data
             using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
                 project = (CarboProject)projectSerializer.Deserialize(fs);
 
+            project.FileVersion = 1;
+
             using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
                 legacy = (LegacyGroups)groupsSerializer.Deserialize(fs);
 

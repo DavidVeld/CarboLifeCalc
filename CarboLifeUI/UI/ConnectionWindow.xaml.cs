@@ -313,14 +313,14 @@ namespace CarboLifeUI.UI
                 //Under the same switches as CarboGroup.CalculateTotals.
                 double inUseECI = grp.inUseProperties == null || project.calculateB == false ? 0 : grp.inUseProperties.totalECI;
                 double additional = project.calculateAdd ? grp.Additional : 0;
-                double replacement = grp.inUseProperties == null ? 1 : grp.inUseProperties.B4;
+                double replacementECI = grp.inUseProperties == null || project.calculateB == false ? 0 : grp.inUseProperties.GetReplacementECI(material);
 
                 result.Volume += allowanceVolume;
                 result.Mass += allowanceMass;
 
                 //The generated group is a copy of this one, so it inherits its in use properties,
                 //its replacement count and anything added to it by hand.
-                result.EC += (allowanceMass * (stageECI + additional + inUseECI) * replacement) / 1000;
+                result.EC += (allowanceMass * (stageECI + additional + inUseECI + replacementECI)) / 1000;
             }
 
             return result;

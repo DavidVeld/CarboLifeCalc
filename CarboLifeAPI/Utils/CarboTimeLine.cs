@@ -125,7 +125,10 @@ namespace CarboLifeAPI
                 if (calcEnergy == false)
                     energyFactor = 0;
                 //Get EnergyPerElements
-                totalECAcumulated += (group.getTotalB1B7 * energyFactor); //THIS IS ONLY GROUP SPECIFIC, GLOBAL IS DOE LATER
+                totalECAcumulated += ((group.getTotalB1B7 - group.getTotalB4) * energyFactor); //THIS IS ONLY GROUP SPECIFIC, GLOBAL IS DOE LATER
+
+                //The replacements, each in the year it is done
+                totalECAcumulated += group.GetReplacementsBy(i, designLife);
 
                 //get the sequestration
 
