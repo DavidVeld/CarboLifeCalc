@@ -83,6 +83,7 @@ namespace CarboLifeAPI.Data
         {
             return SerializeXML();
         }
+
         /// <summary>
         /// Keeps the headings of the calculation table for the next time. Without a message when
         /// that fails: nobody asked to save anything.
@@ -91,14 +92,18 @@ namespace CarboLifeAPI.Data
         {
             try
             {
-                CarboSettings settings = new CarboSettings().Load();
+                //Not with Load, which has messages of its own.
+                string path = PathUtils.getSettingsFilePath();
+                string problem;
+                bool mayReplace;
+                CarboSettings settings = File.Exists(path) ? PathUtils.ReadSettings<CarboSettings>(path, out problem, out mayReplace) : null;
 
-                if (settings.notFromFile || (settings.tableGroupBy == groupBy && settings.tableThenBy == thenBy))
+                if (settings == null || (settings.tableGroupBy == groupBy && settings.tableThenBy == thenBy))
                     return;
 
                 settings.tableGroupBy = groupBy;
                 settings.tableThenBy = thenBy;
-                PathUtils.SaveSettings(PathUtils.getSettingsFilePath(), settings);
+                PathUtils.SaveSettings(path, settings);
             }
             catch (Exception)
             {

@@ -6,18 +6,19 @@
     <!-- DATAGRID VIEWER -->
     <!--#ffd8cf-->
     
-    <!-- A header with a background of its own loses the arrow Windows draws for a sorted column. -->
+    <!-- A header with a background of its own loses the arrow Windows draws for a sorted column.
+         The arrow comes first, so a long title does not push it out. -->
     <DataTemplate x:Key="SortedUpHeader">
-        <StackPanel Orientation="Horizontal">
+        <DockPanel>
+            <TextBlock Text="▲" FontSize="10" Margin="2,3,0,0" DockPanel.Dock="Right"/>
             <TextBlock Text="{Binding}"/>
-            <TextBlock Text="▲" FontSize="10" Margin="4,3,0,0"/>
-        </StackPanel>
+        </DockPanel>
     </DataTemplate>
     <DataTemplate x:Key="SortedDownHeader">
-        <StackPanel Orientation="Horizontal">
+        <DockPanel>
+            <TextBlock Text="▼" FontSize="10" Margin="2,3,0,0" DockPanel.Dock="Right"/>
             <TextBlock Text="{Binding}"/>
-            <TextBlock Text="▼" FontSize="10" Margin="4,3,0,0"/>
-        </StackPanel>
+        </DockPanel>
     </DataTemplate>
 
     <Style x:Key="DataGridColumnHeaderStyle" TargetType="{x:Type DataGridColumnHeader}"  >

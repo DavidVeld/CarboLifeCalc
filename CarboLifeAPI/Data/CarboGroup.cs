@@ -628,6 +628,17 @@ namespace CarboLifeAPI.Data
             return StripProvenanceNote(Description);
         }
 
+        /// <summary>Puts something behind the description, before a provenance note.</summary>
+        internal void AddToDescription(string text)
+        {
+            string description = Description ?? "";
+            string baseText = StripProvenanceNote(description);
+            string note = description.Trim().Substring(baseText.Length).Trim();
+            string named = string.IsNullOrEmpty(baseText) ? text : baseText + " - " + text;
+
+            Description = note == "" ? named : Join(named, note);
+        }
+
         /// <summary>
         /// Removes a provenance note previously written by SetMaterialProvenance, leaving the rest
         /// of the description alone.

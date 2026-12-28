@@ -46,7 +46,7 @@
                   CheckedBorderBrush="Black"
                   FocusedBackground="WhiteSmoke"
                   FocusedBorderBrush="Black" 
-                Loaded="rbn_Loaded" ContextMenuOpening="fe_ContextMenuOpening" BorderThickness="1"
+                Loaded="rbn_Loaded" PreviewMouseLeftButtonDown="Rbn_PreviewMouseLeftButtonDown" ContextMenuOpening="fe_ContextMenuOpening" BorderThickness="1"
                 FontFamily="Segoe UI" FontSize="12">
             <Ribbon.QuickAccessToolBar>
                 <RibbonQuickAccessToolBar ContextMenuOpening="RibbonQuickAccessToolBar_ContextMenuOpening" Visibility="Collapsed">
@@ -173,7 +173,7 @@
                     </RibbonComboBox>
 
                     <RibbonTextBox Name="txt_Filter" Label="Filter: " TextBoxWidth="110" TextChanged="Txt_Filter_TextChanged"
-                                   ToolTip="Shows only what has all of these words in its category, material, description, element name, level, grade, phase or element id. Of a group that is found for some elements only, those are shown, and a change to that row is for those only."/>
+                                   ToolTip="Shows only what has all of these words in its category, material, description, element name, level, grade, phase or element id. For words that belong together, use quotes: &quot;level 1&quot;. Of a group that is found for some elements only, those are shown, and a change to that row is for those only."/>
                     <RibbonButton Label="Collapse All" Click="Btn_CollapseAll_Click" ToolTip="Shows the headings only"/>
                     <RibbonButton Label="Expand All" Click="Btn_ExpandAll_Click" ToolTip="Shows every row"/>
                 </RibbonGroup>
@@ -183,6 +183,7 @@
         <DataGrid x:Name="dgv_Overview" Grid.Row="4" Grid.Column="1" 
                               Margin="5,5,5,5" AutoGenerateColumns="False" ItemsSource="{Binding}" IsReadOnly="False" SelectionChanged="Dgv_Overview_SelectionChanged" 
                   CanUserDeleteRows="False" CanUserAddRows="False" CanUserReorderColumns="False" CanUserResizeRows="True" CanUserResizeColumns="True" CellEditEnding="Dgv_Overview_CellEditEnding" Sorting="Dgv_Overview_Sorting" BeginningEdit="Dgv_Overview_BeginningEdit" HorizontalScrollBarVisibility="Visible"
+                  VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.VirtualizationMode="Standard"
                   AllowDrop="True" DragOver="Dgv_Overview_DragOver" DragLeave="Dgv_Overview_DragLeave" Drop="Dgv_Overview_Drop">
             <DataGrid.Resources>
                 <local:SumValues x:Key="SumValues"/>
@@ -309,7 +310,7 @@
 
                 <!--%-->
 
-                <DataGridTemplateColumn Header="% &#x0a;" SortMemberPath="EC" Width="5*" MinWidth="100" IsReadOnly="True">
+                <DataGridTemplateColumn Header="% &#x0a;" SortMemberPath="PerCent" Width="5*" MinWidth="100" IsReadOnly="True">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <Grid>
@@ -338,15 +339,15 @@
         <DataGrid x:Name="dgv_Elements" Grid.Row="7" Grid.Column="1" Margin="5,5,5,5" CanUserAddRows="False" CanUserDeleteRows="False" PreviewKeyDown="Dgv_Elements_PreviewKeyDown" 
                   PreviewMouseLeftButtonDown="Dgv_Elements_PreviewMouseLeftButtonDown" PreviewMouseMove="Dgv_Elements_PreviewMouseMove" PreviewMouseLeftButtonUp="Dgv_Elements_PreviewMouseLeftButtonUp"
                   ToolTip="Drag selected elements onto a group above to move them there." ToolTipService.InitialShowDelay="1500"
-                  IsReadOnly="False" Visibility="Visible" AutoGenerateColumns="False" >
+                  IsReadOnly="False" Visibility="Visible" AutoGenerateColumns="False" Binding.SourceUpdated="Dgv_Elements_SourceUpdated">
             <DataGrid.Resources>
                 <local:RoundTo3DecimalsConverter x:Key="Rounded"/>
             </DataGrid.Resources>
             <DataGrid.Columns>
                 <DataGridTextColumn MinWidth="25" Header="Id" Binding="{Binding Path=Id}" IsReadOnly="True" Visibility="Visible"/>
                 
-                <DataGridCheckBoxColumn MinWidth="100" Header="Include" Binding="{Binding Path=includeInCalc}" IsReadOnly="False"/>
-                <DataGridCheckBoxColumn MinWidth="100" Header="Substructure" Binding="{Binding Path=isSubstructure}" IsReadOnly="False"/>
+                <DataGridCheckBoxColumn MinWidth="100" Header="Include" Binding="{Binding Path=includeInCalc, UpdateSourceTrigger=PropertyChanged, NotifyOnSourceUpdated=True}" IsReadOnly="False"/>
+                <DataGridCheckBoxColumn MinWidth="100" Header="Substructure" Binding="{Binding Path=isSubstructure, UpdateSourceTrigger=PropertyChanged, NotifyOnSourceUpdated=True}" IsReadOnly="False"/>
 
                 <DataGridTextColumn Width="1*" MinWidth="100" Header="Category" Binding="{Binding Path=Category, Mode=TwoWay}" IsReadOnly="True"/>
                 <DataGridTextColumn Width="1*" MinWidth="100" Header="Name" Binding="{Binding Path=Name}" IsReadOnly="True"/>
@@ -355,11 +356,11 @@
 
                 <DataGridTextColumn MinWidth="50" Header="Level" Binding="{Binding Path=LevelName}" IsReadOnly="True"/>
 
-                <DataGridTextColumn MinWidth="90" Header="Volume (m³)" Binding="{Binding Path=Volume, Converter={StaticResource Rounded}}" IsReadOnly="True" Visibility="Visible"/>
-                <DataGridTextColumn MinWidth="90" Header="Total Volume (m³)" Binding="{Binding Path=Volume_Total, Converter={StaticResource Rounded}}" IsReadOnly="True" Visibility="Visible"/>
+                <DataGridTextColumn MinWidth="90" Header="Volume (m³)" Binding="{Binding Path=Volume, Converter={StaticResource Rounded}}" ClipboardContentBinding="{Binding Path=Volume}" IsReadOnly="True" Visibility="Visible"/>
+                <DataGridTextColumn MinWidth="90" Header="Total Volume (m³)" Binding="{Binding Path=Volume_Total, Converter={StaticResource Rounded}}" ClipboardContentBinding="{Binding Path=Volume_Total}" IsReadOnly="True" Visibility="Visible"/>
 
-                <DataGridTextColumn Width="1*" MinWidth="100" Header="Density (kg/m³)" Binding="{Binding Path=Density, Converter={StaticResource Rounded}}" IsReadOnly="True"/>
-                <DataGridTextColumn Width="1*" MinWidth="90" Header="Mass (kg)" Binding="{Binding Path=Mass, Converter={StaticResource Rounded}}" IsReadOnly="True"/>
+                <DataGridTextColumn Width="1*" MinWidth="100" Header="Density (kg/m³)" Binding="{Binding Path=Density, Converter={StaticResource Rounded}}" ClipboardContentBinding="{Binding Path=Density}" IsReadOnly="True"/>
+                <DataGridTextColumn Width="1*" MinWidth="90" Header="Mass (kg)" Binding="{Binding Path=Mass, Converter={StaticResource Rounded}}" ClipboardContentBinding="{Binding Path=Mass}" IsReadOnly="True"/>
 
                 <!-- CarboElement has no ECI_Total or EC_Total: those two columns were bound to
                      properties that only exist in Superseded\HeatMapBuilder*.cs, which the csproj
@@ -369,20 +370,20 @@
                      because the "EC Cumulative" column below already carries that number.
                      An element's EC is in kg, not tonnes - only the group and project totals are
                      divided by 1000 - so the unit on the EC column is corrected too. -->
-                <DataGridTextColumn MinWidth="100" Header="ECI (kgCO₂e/kg)" Binding="{Binding Path=ECI, Converter={StaticResource Rounded}}" IsReadOnly="True"/>
-                <DataGridTextColumn MinWidth="100" Header="ECI Cumulative (kgCO₂e/kg)" Binding="{Binding Path=ECI_Cumulative, Converter={StaticResource Rounded}}" IsReadOnly="True"/>
+                <DataGridTextColumn MinWidth="100" Header="ECI (kgCO₂e/kg)" Binding="{Binding Path=ECI, Converter={StaticResource Rounded}}" ClipboardContentBinding="{Binding Path=ECI}" IsReadOnly="True"/>
+                <DataGridTextColumn MinWidth="100" Header="ECI Cumulative (kgCO₂e/kg)" Binding="{Binding Path=ECI_Cumulative, Converter={StaticResource Rounded}}" ClipboardContentBinding="{Binding Path=ECI_Cumulative}" IsReadOnly="True"/>
 
-                <DataGridTextColumn MinWidth="100" Header="EC (kgCO₂e)" Binding="{Binding Path=EC, Converter={StaticResource Rounded}}" IsReadOnly="True"/>
+                <DataGridTextColumn MinWidth="100" Header="EC (kgCO₂e)" Binding="{Binding Path=EC, Converter={StaticResource Rounded}}" ClipboardContentBinding="{Binding Path=EC}" IsReadOnly="True"/>
 
                 <DataGridCheckBoxColumn MinWidth="100" Header="isDemolished" Binding="{Binding Path=isDemolished}" IsReadOnly="True"/>
                 <DataGridCheckBoxColumn MinWidth="100" Header="isExisting" Binding="{Binding Path=isExisting}" IsReadOnly="True"/>
                 <DataGridTextColumn Width="50" MinWidth="100" Header="Additional" Binding="{Binding Path=AdditionalData, Mode=TwoWay}" IsReadOnly="True"/>
-                <DataGridTextColumn Width="50" MinWidth="100" Header="EC Cumulative (kgCO₂e)" Binding="{Binding Path=EC_Cumulative, Converter={StaticResource Rounded}}" IsReadOnly="True"/>
-                <DataGridTextColumn Width="50" MinWidth="100" Header="Volume Cumulative (m³)" Binding="{Binding Path=Volume_Cumulative, Converter={StaticResource Rounded}}" IsReadOnly="True"/>
-                <DataGridTextColumn Width="50" MinWidth="100" Header="Area (m²)" Binding="{Binding Path=Area, Converter={StaticResource Rounded}}" IsReadOnly="True"/>
+                <DataGridTextColumn Width="50" MinWidth="100" Header="EC Cumulative (kgCO₂e)" Binding="{Binding Path=EC_Cumulative, Converter={StaticResource Rounded}}" ClipboardContentBinding="{Binding Path=EC_Cumulative}" IsReadOnly="True"/>
+                <DataGridTextColumn Width="50" MinWidth="100" Header="Volume Cumulative (m³)" Binding="{Binding Path=Volume_Cumulative, Converter={StaticResource Rounded}}" ClipboardContentBinding="{Binding Path=Volume_Cumulative}" IsReadOnly="True"/>
+                <DataGridTextColumn Width="50" MinWidth="100" Header="Area (m²)" Binding="{Binding Path=Area, Converter={StaticResource Rounded}}" ClipboardContentBinding="{Binding Path=Area}" IsReadOnly="True"/>
                 
-                <DataGridTextColumn MinWidth="50" Header="Grade" Binding="{Binding Path=Grade}" IsReadOnly="True"/>
-                <DataGridTextColumn MinWidth="50" Header="Elevation" Binding="{Binding Path=Level, Converter={StaticResource Rounded}}" IsReadOnly="True"/>
+                <DataGridTextColumn MinWidth="50" Header="Grade" Binding="{Binding Path=ModelGrade}" IsReadOnly="True"/>
+                <DataGridTextColumn MinWidth="50" Header="Elevation" Binding="{Binding Path=Level, Converter={StaticResource Rounded}}" ClipboardContentBinding="{Binding Path=Level}" IsReadOnly="True"/>
 
 
             </DataGrid.Columns>

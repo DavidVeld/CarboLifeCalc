@@ -62,6 +62,10 @@ namespace CarboLifeUI.UI
                 undoHistory.Clear();
                 undoDebouncer.Poke(RecordUndoStep);
                 savedState = value != null && value.justSaved == true ? GetState() : null;
+
+                //What was typed in the filter was about the other project.
+                if (DataScreen != null)
+                    DataScreen.ForgetFilter();
             }
         }
         /// <summary>

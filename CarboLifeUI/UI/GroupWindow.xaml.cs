@@ -32,6 +32,16 @@ namespace CarboLifeUI.UI
 
         public bool dialogOk;
 
+        /// <summary>The titles of the columns, for the properties that go by another name there.</summary>
+        private static readonly Dictionary<string, string> titles = new Dictionary<string, string>
+        {
+            { "MaterialName", "Model material" },
+            { "CarboMaterialName", "Material" },
+            { "LevelName", "Level" },
+            { "ModelGrade", "Grade" },
+            { "Grade", "Material grade" }
+        };
+
         /// <summary>The elements that were found, which are to get a group of their own.</summary>
         public IEnumerable<CarboElement> FoundElements
         {
@@ -60,7 +70,7 @@ namespace CarboLifeUI.UI
                 {
                     //What is the same for a whole group cannot split it.
                     if (prop.PropertyType == typeof(string) && CarboElement.GroupWideProperties.Contains(prop.Name) == false)
-                    cbb_MainGroup.Items.Add(prop.Name);
+                    cbb_MainGroup.Items.Add(titles.ContainsKey(prop.Name) ? titles[prop.Name] : prop.Name);
                 }
             
             cbb_MainGroup.Text = "Name";
@@ -99,6 +109,10 @@ namespace CarboLifeUI.UI
         private void btn_Split_Click(object sender, RoutedEventArgs e)
         {
             string queryGroup = cbb_MainGroup.Text;
+
+            if (titles.ContainsValue(queryGroup))
+                queryGroup = titles.First(t => t.Value == queryGroup).Key;
+
             string query = txt_SplitValue.Text;
 
             if (queryGroup != "" && query != "")

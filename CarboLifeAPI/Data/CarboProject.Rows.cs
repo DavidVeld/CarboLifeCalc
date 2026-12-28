@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace CarboLifeAPI.Data
 {
@@ -43,7 +44,8 @@ namespace CarboLifeAPI.Data
         Volume,
         TotalVolume,
         Mass,
-        EC
+        EC,
+        PerCent
     }
 
     //The rows of the calculation grid: the groups, put under headings.
@@ -59,12 +61,12 @@ namespace CarboLifeAPI.Data
         /// <param name="sort">Sorts the rows under each heading. By a quantity it sorts the headings
         /// too, by their totals</param>
         /// <param name="descending">Largest first</param>
-        /// <param name="filter">Words to find, see IsFound. A group that is found for some of
+        /// <param name="filter">Words to find, see IsFound and HasWord. A group that is found for some of
         /// its elements only gives a row with those</param>
         public List<CarboGroup> GetRows(CarboHeading by, CarboHeading thenBy = CarboHeading.None,
             CarboRowSort sort = CarboRowSort.None, bool descending = false, string filter = "")
         {
-            string[] words = (filter ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+            List<string> words = GetWords(filter);
             Dictionary<string, double> elevations = GetElevations();
             double total = getGroupList.Sum(g => g.EC);
             List<CarboGroup> rows = new List<CarboGroup>();
@@ -90,9 +92,11 @@ namespace CarboLifeAPI.Data
                 }
             }
 
+            Dictionary<string, int> places = GetPlaces(rows, r => GetHeading(r, by));
+
             //OrderBy keeps the order of what it finds equal, so the rest stays as it was.
             rows = rows
-                .OrderBy(r => HeadingOrder(r, by, elevations)).ThenBy(r => HeadingText(r, by))
+                .OrderBy(r => HeadingOrder(r, by, elevations)).ThenBy(r => HeadingText(r, by)).ThenBy(r => places[GetHeading(r, by)])
                 .ThenBy(r => HeadingOrder(r, thenBy, elevations)).ThenBy(r => HeadingText(r, thenBy))
                 .ToList();
 
@@ -105,8 +109,8 @@ namespace CarboLifeAPI.Data
             Func<CarboGroup, string> outer = r => GetHeading(r, by);
             Func<CarboGroup, string> inner = r => outer(r) + "\n" + GetHeading(r, thenBy);
 
-            Dictionary<string, int> outerPlaces = GetPlaces(rows, outer, sort, descending);
-            Dictionary<string, int> innerPlaces = GetPlaces(rows, inner, sort, descending);
+            Dictionary<string, int> outerPlaces = GetPlaces(rows, outer, by, sort, descending);
+            Dictionary<string, int> innerPlaces = GetPlaces(rows, inner, thenBy, sort, descending);
 
             var ordered = rows.OrderBy(r => outerPlaces[outer(r)]).ThenBy(r => innerPlaces[inner(r)]);
 
@@ -121,20 +125,35 @@ namespace CarboLifeAPI.Data
             return (descending ? ordered.ThenByDescending(r => NumberOf(r, sort)) : ordered.ThenBy(r => NumberOf(r, sort))).ToList();
         }
 
-        /// <summary>The place of every heading: by its total, or as it was for what does not add up.</summary>
+        /// <summary>
+        /// The place of every heading: by its total, by its name when that is what the column shows,
+        /// or as it was for what does not add up.
+        /// </summary>
         private static Dictionary<string, int> GetPlaces(List<CarboGroup> rows, Func<CarboGroup, string> heading,
-            CarboRowSort sort, bool descending)
+            CarboHeading by, CarboRowSort sort, bool descending)
         {
-            var headings = rows.GroupBy(heading);
-
             if (sort >= CarboRowSort.Volume)
             {
-                headings = descending
-                    ? headings.OrderByDescending(h => h.Sum(r => NumberOf(r, sort)))
-                    : headings.OrderBy(h => h.Sum(r => NumberOf(r, sort)));
+                Dictionary<string, double> totals = rows.GroupBy(heading).ToDictionary(h => h.Key, h => h.Sum(r => NumberOf(r, sort)));
+
+                rows = (descending ? rows.OrderByDescending(r => totals[heading(r)]) : rows.OrderBy(r => totals[heading(r)])).ToList();
+            }
+            else if ((sort == CarboRowSort.Category && by == CarboHeading.Category)
+                || (sort == CarboRowSort.MaterialName && by == CarboHeading.Material))
+            {
+                Func<CarboGroup, string> text = r => GetHeading(r, by);
+
+                rows = (descending ? rows.OrderByDescending(text, StringComparer.CurrentCultureIgnoreCase)
+                    : rows.OrderBy(text, StringComparer.CurrentCultureIgnoreCase)).ToList();
             }
 
-            return headings.Select((h, place) => new { h.Key, place }).ToDictionary(p => p.Key, p => p.place);
+            return GetPlaces(rows, heading);
+        }
+
+        /// <summary>The place of every heading, by the first row it has.</summary>
+        private static Dictionary<string, int> GetPlaces(List<CarboGroup> rows, Func<CarboGroup, string> heading)
+        {
+            return rows.Select(heading).Distinct().Select((h, place) => new { h, place }).ToDictionary(p => p.h, p => p.place);
         }
 
         /// <summary>Whether a column holds text, which starts at A. Numbers start at the largest.</summary>
@@ -186,24 +205,56 @@ namespace CarboLifeAPI.Data
             }
         }
 
+        /// <summary>The words of a filter. What is between quotes is one: "level 1".</summary>
+        private static List<string> GetWords(string filter)
+        {
+            return Regex.Matches(filter ?? "", "\"[^\"]*\"|[^\\s\"]+").Cast<Match>()
+                .Select(m => m.Value.Trim('"').Trim()).Where(w => w.Length > 0).ToList();
+        }
+
         /// <summary>
         /// Whether every word is somewhere in what an element says: about its group, its material,
-        /// its level or itself. Upper and lower case are the same.
+        /// its level or itself.
         /// </summary>
-        private static bool IsFound(CarboElement element, string[] words)
+        private static bool IsFound(CarboElement element, List<string> words)
         {
-            if (words.Length == 0)
+            if (words.Count == 0)
                 return true;
 
             string[] texts =
             {
                 element.GroupCategory, element.Description, element.Category, element.SubCategory, element.Name,
                 element.Material == null ? "" : element.Material.Name, element.Material == null ? "" : element.Material.Category,
-                element.MaterialName, element.Grade, element.LevelName, element.AdditionalData, Phases[PhaseOf(element)],
+                element.MaterialName, element.ModelGrade, element.LevelName, element.AdditionalData,
+                //Nearly everything is new, which is no reason to find it.
+                PhaseOf(element) == 0 ? "" : Phases[PhaseOf(element)],
                 element.IsTypedVolume ? "" : element.Id.ToString(CultureInfo.InvariantCulture)
             };
 
-            return words.All(w => texts.Any(t => t != null && t.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0));
+            return words.All(w => texts.Any(t => HasWord(t, w)));
+        }
+
+        /// <summary>
+        /// Upper and lower case are the same, and a word can be part of another. A number cannot:
+        /// "level 1" is not level 10, and "200" is not somewhere in an element id.
+        /// </summary>
+        private static bool HasWord(string text, string word)
+        {
+            if (string.IsNullOrEmpty(text))
+                return false;
+
+            for (int at = text.IndexOf(word, StringComparison.OrdinalIgnoreCase); at >= 0;
+                at = text.IndexOf(word, at + 1, StringComparison.OrdinalIgnoreCase))
+            {
+                int end = at + word.Length;
+                bool cutsBefore = at > 0 && char.IsDigit(word[0]) && char.IsDigit(text[at - 1]);
+                bool cutsAfter = end < text.Length && char.IsDigit(word[word.Length - 1]) && char.IsDigit(text[end]);
+
+                if (cutsBefore == false && cutsAfter == false)
+                    return true;
+            }
+
+            return false;
         }
 
         /// <summary>The heading a row of GetRows goes under.</summary>
@@ -222,18 +273,27 @@ namespace CarboLifeAPI.Data
         /// The group to change when a row of GetRows is changed. A row with only part of a group
         /// gets a group of its own first, so the rest keeps its settings. No quantity changes.
         /// </summary>
+        /// <returns>Null when what the row had is gone: changing the row before it can do that, when
+        /// concrete becomes timber its reinforcement goes</returns>
         public CarboGroup GetOwnGroup(CarboGroup row)
         {
+            RefreshGroups();
+
             if (row.IsPart == false)
-                return row;
+                return row.Project == this ? row : null;
 
-            List<CarboElement> part = row.Lines;
-            CarboGroup group = getGroupList.First(g => g.Id == row.Id);
+            List<CarboElement> part = row.Lines.Where(e => e.ownerList == elementList).ToList();
 
-            if (group.Lines.Count == part.Count)
+            if (part.Count == 0)
+                return null;
+
+            HashSet<CarboElement> own = new HashSet<CarboElement>(part);
+            CarboGroup group = groupIds[part[0].GroupId];
+
+            if (group.Lines.All(own.Contains))
                 return group;
 
-            KeepCorrectedVolume(group);
+            DivideCorrections(part);
 
             int id = getNewId();
 
@@ -251,39 +311,89 @@ namespace CarboLifeAPI.Data
         /// </summary>
         public CarboGroup SeparateRow(CarboGroup row, string name)
         {
-            if (row.IsPart == false)
-                return row;
-
             CarboGroup group = GetOwnGroup(row);
 
-            if (string.IsNullOrWhiteSpace(name) == false)
-                group.Description = string.IsNullOrWhiteSpace(group.Description) ? name : group.Description + " - " + name;
+            if (row.IsPart && group != null && string.IsNullOrWhiteSpace(name) == false)
+                group.AddToDescription(name);
 
             return group;
         }
 
         /// <summary>
-        /// "+5" is 5 m³ for the whole group, so two halves with "+5" each would come to 5 m³ more.
-        /// Such a correction is written as the factor it comes to, which can be divided.
+        /// Call before elements leave a group that keeps others. "+5" is 5 m³ for the whole group, so
+        /// two halves with "+5" each would come to 5 m³ more. Both sides get their own part of it.
         /// </summary>
-        private static void KeepCorrectedVolume(CarboGroup group)
+        private void DivideCorrections(IEnumerable<CarboElement> elements)
+        {
+            RefreshGroups();
+
+            foreach (IGrouping<int, CarboElement> from in elements.Where(e => e.ownerList == elementList && e.GroupId != 0)
+                .GroupBy(e => e.GroupId).ToList())
+            {
+                CarboGroup group = groupIds[from.Key];
+                HashSet<CarboElement> leaving = new HashSet<CarboElement>(from);
+                List<CarboElement> staying = group.Lines.Where(e => leaving.Contains(e) == false).ToList();
+
+                if (staying.Count == 0)
+                    continue;
+
+                string correction = group.Correction;
+                string ofLeaving = CorrectionOfPart(group, leaving);
+                string ofStaying = CorrectionOfPart(group, staying);
+
+                if (ofLeaving == correction && ofStaying == correction)
+                    continue;
+
+                if (string.IsNullOrEmpty(group.CorrectionDescription))
+                    group.CorrectionDescription = "Was " + correction;
+
+                foreach (CarboElement element in leaving)
+                    element.Correction = ofLeaving;
+
+                foreach (CarboElement element in staying)
+                    element.Correction = ofStaying;
+            }
+        }
+
+        /// <summary>
+        /// The correction that gives some elements of a group the corrected volume they have in it.
+        /// It is the factor the correction comes to, unless what the group has can be divided as it is.
+        /// </summary>
+        private static string CorrectionOfPart(CarboGroup group, ICollection<CarboElement> part)
         {
             string correction = group.Correction;
             double volume = group.Volume;
 
-            if (volume == 0 || Utils.isValidExpression(correction) == false)
-                return;
+            if (Utils.isValidExpression(correction) == false)
+                return correction;
 
-            double factor = CarboCalculation.Evaluate(volume, correction) / volume;
+            double result = CarboCalculation.Evaluate(volume, correction);
+
+            if (volume == 0)
+            {
+                //Shared out by the number of elements, as the calculation does.
+                int all = group.Lines.Count(e => e.IsCounted);
+
+                if (result == 0 || all == 0)
+                    return correction;
+
+                double share = result * part.Count(e => e.IsCounted) / all;
+                return share == 0 ? "" : (share < 0 ? "-" : "+") + Written(Math.Abs(share));
+            }
+
+            double factor = result / volume;
             double ofHalf = CarboCalculation.Evaluate(volume / 2, correction);
 
             if (Math.Abs(ofHalf - volume / 2 * factor) <= Math.Abs(volume) * 1e-9)
-                return;
+                return correction;
 
-            group.Correction = "*" + factor.ToString("0.############", CultureInfo.InvariantCulture);
+            //A minus straight after the * cannot be read.
+            return factor < 0 ? "*(0-" + Written(-factor) + ")" : "*" + Written(factor);
+        }
 
-            if (string.IsNullOrEmpty(group.CorrectionDescription))
-                group.CorrectionDescription = "Was " + correction;
+        private static string Written(double number)
+        {
+            return number.ToString("0.############", CultureInfo.InvariantCulture);
         }
 
         /// <summary>
@@ -354,7 +464,7 @@ namespace CarboLifeAPI.Data
                 case CarboHeading.ModelMaterial:
                     return TextOr(element.IsTypedVolume ? "" : element.MaterialName, "No model material");
                 case CarboHeading.Grade:
-                    return TextOr(element.Grade, "No grade");
+                    return TextOr(element.ModelGrade, "No grade");
                 default:
                     return "";
             }
