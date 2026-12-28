@@ -11,10 +11,39 @@ namespace CarboLifeAPI.Data
         None,
         Category,
         Material,
+        MaterialType,
         Level,
         Phase,
         Substructure,
-        AdditionalData
+        AdditionalData,
+        ElementName,
+        ModelMaterial,
+        Grade
+    }
+
+    /// <summary>
+    /// What the rows of the calculation grid can be sorted by. A column of the grid names its own
+    /// in SortMemberPath.
+    /// </summary>
+    public enum CarboRowSort
+    {
+        None,
+        Category,
+        MaterialName,
+        Description,
+        Correction,
+        Waste,
+        Additional,
+        B4,
+        InUseECI,
+        Density,
+        ECI,
+
+        //These add up, so the headings go by them too.
+        Volume,
+        TotalVolume,
+        Mass,
+        EC
     }
 
     //The rows of the calculation grid: the groups, put under headings.
@@ -27,19 +56,27 @@ namespace CarboLifeAPI.Data
         /// </summary>
         /// <param name="by">The headings</param>
         /// <param name="thenBy">The headings inside those, None for one layer of headings</param>
-        public List<CarboGroup> GetRows(CarboHeading by, CarboHeading thenBy = CarboHeading.None)
+        /// <param name="sort">Sorts the rows under each heading. By a quantity it sorts the headings
+        /// too, by their totals</param>
+        /// <param name="descending">Largest first</param>
+        /// <param name="filter">Words to find, see IsFound. A group that is found for some of
+        /// its elements only gives a row with those</param>
+        public List<CarboGroup> GetRows(CarboHeading by, CarboHeading thenBy = CarboHeading.None,
+            CarboRowSort sort = CarboRowSort.None, bool descending = false, string filter = "")
         {
+            string[] words = (filter ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             Dictionary<string, double> elevations = GetElevations();
             double total = getGroupList.Sum(g => g.EC);
             List<CarboGroup> rows = new List<CarboGroup>();
 
             foreach (CarboGroup group in getGroupList)
             {
-                var parts = group.Lines
+                List<CarboElement> lines = group.Lines;
+                var parts = lines.Where(e => IsFound(e, words))
                     .GroupBy(e => new { First = HeadingOf(e, by), Second = HeadingOf(e, thenBy) })
                     .Select(g => g.ToList()).ToList();
 
-                if (parts.Count == 1)
+                if (parts.Count == 1 && parts[0].Count == lines.Count)
                 {
                     rows.Add(group);
                     continue;
@@ -54,16 +91,131 @@ namespace CarboLifeAPI.Data
             }
 
             //OrderBy keeps the order of what it finds equal, so the rest stays as it was.
-            return rows
-                .OrderBy(r => HeadingOrder(r, by, elevations))
-                .ThenBy(r => HeadingOrder(r, thenBy, elevations))
+            rows = rows
+                .OrderBy(r => HeadingOrder(r, by, elevations)).ThenBy(r => HeadingText(r, by))
+                .ThenBy(r => HeadingOrder(r, thenBy, elevations)).ThenBy(r => HeadingText(r, thenBy))
                 .ToList();
+
+            return sort == CarboRowSort.None ? rows : SortRows(rows, by, thenBy, sort, descending);
+        }
+
+        private static List<CarboGroup> SortRows(List<CarboGroup> rows, CarboHeading by, CarboHeading thenBy,
+            CarboRowSort sort, bool descending)
+        {
+            Func<CarboGroup, string> outer = r => GetHeading(r, by);
+            Func<CarboGroup, string> inner = r => outer(r) + "\n" + GetHeading(r, thenBy);
+
+            Dictionary<string, int> outerPlaces = GetPlaces(rows, outer, sort, descending);
+            Dictionary<string, int> innerPlaces = GetPlaces(rows, inner, sort, descending);
+
+            var ordered = rows.OrderBy(r => outerPlaces[outer(r)]).ThenBy(r => innerPlaces[inner(r)]);
+
+            if (IsText(sort) == true)
+            {
+                Func<CarboGroup, string> text = r => TextOf(r, sort);
+
+                return (descending ? ordered.ThenByDescending(text, StringComparer.CurrentCultureIgnoreCase)
+                    : ordered.ThenBy(text, StringComparer.CurrentCultureIgnoreCase)).ToList();
+            }
+
+            return (descending ? ordered.ThenByDescending(r => NumberOf(r, sort)) : ordered.ThenBy(r => NumberOf(r, sort))).ToList();
+        }
+
+        /// <summary>The place of every heading: by its total, or as it was for what does not add up.</summary>
+        private static Dictionary<string, int> GetPlaces(List<CarboGroup> rows, Func<CarboGroup, string> heading,
+            CarboRowSort sort, bool descending)
+        {
+            var headings = rows.GroupBy(heading);
+
+            if (sort >= CarboRowSort.Volume)
+            {
+                headings = descending
+                    ? headings.OrderByDescending(h => h.Sum(r => NumberOf(r, sort)))
+                    : headings.OrderBy(h => h.Sum(r => NumberOf(r, sort)));
+            }
+
+            return headings.Select((h, place) => new { h.Key, place }).ToDictionary(p => p.Key, p => p.place);
+        }
+
+        /// <summary>Whether a column holds text, which starts at A. Numbers start at the largest.</summary>
+        public static bool IsText(CarboRowSort sort)
+        {
+            return sort == CarboRowSort.Category || sort == CarboRowSort.MaterialName
+                || sort == CarboRowSort.Description || sort == CarboRowSort.Correction;
+        }
+
+        private static string TextOf(CarboGroup row, CarboRowSort sort)
+        {
+            switch (sort)
+            {
+                case CarboRowSort.Category:
+                    return row.Category;
+                case CarboRowSort.MaterialName:
+                    return row.MaterialName;
+                case CarboRowSort.Correction:
+                    return row.Correction;
+                default:
+                    return row.Description;
+            }
+        }
+
+        private static double NumberOf(CarboGroup row, CarboRowSort sort)
+        {
+            switch (sort)
+            {
+                case CarboRowSort.Waste:
+                    return row.Waste;
+                case CarboRowSort.Additional:
+                    return row.Additional;
+                case CarboRowSort.B4:
+                    return row.inUseProperties.B4;
+                case CarboRowSort.InUseECI:
+                    return row.inUseProperties.totalECI;
+                case CarboRowSort.Density:
+                    return row.Density;
+                case CarboRowSort.ECI:
+                    return row.ECI;
+                case CarboRowSort.Volume:
+                    return row.Volume;
+                case CarboRowSort.TotalVolume:
+                    return row.TotalVolume;
+                case CarboRowSort.Mass:
+                    return row.Mass;
+                default:
+                    return row.EC;
+            }
+        }
+
+        /// <summary>
+        /// Whether every word is somewhere in what an element says: about its group, its material,
+        /// its level or itself. Upper and lower case are the same.
+        /// </summary>
+        private static bool IsFound(CarboElement element, string[] words)
+        {
+            if (words.Length == 0)
+                return true;
+
+            string[] texts =
+            {
+                element.GroupCategory, element.Description, element.Category, element.SubCategory, element.Name,
+                element.Material == null ? "" : element.Material.Name, element.Material == null ? "" : element.Material.Category,
+                element.MaterialName, element.Grade, element.LevelName, element.AdditionalData, Phases[PhaseOf(element)],
+                element.IsTypedVolume ? "" : element.Id.ToString(CultureInfo.InvariantCulture)
+            };
+
+            return words.All(w => texts.Any(t => t != null && t.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0));
         }
 
         /// <summary>The heading a row of GetRows goes under.</summary>
         public static string GetHeading(CarboGroup row, CarboHeading by)
         {
             return HeadingOf(row.Lines[0], by);
+        }
+
+        /// <summary>The heading an element goes under.</summary>
+        public static string GetHeading(CarboElement element, CarboHeading by)
+        {
+            return HeadingOf(element, by);
         }
 
         /// <summary>
@@ -91,6 +243,23 @@ namespace CarboLifeAPI.Data
             justSaved = false;
             RefreshGroups();
             return groupIds[id];
+        }
+
+        /// <summary>
+        /// Gives a row with part of a group its own group, with something behind the description to
+        /// tell it from the rest. See GetOwnGroup.
+        /// </summary>
+        public CarboGroup SeparateRow(CarboGroup row, string name)
+        {
+            if (row.IsPart == false)
+                return row;
+
+            CarboGroup group = GetOwnGroup(row);
+
+            if (string.IsNullOrWhiteSpace(name) == false)
+                group.Description = string.IsNullOrWhiteSpace(group.Description) ? name : group.Description + " - " + name;
+
+            return group;
         }
 
         /// <summary>
@@ -170,6 +339,8 @@ namespace CarboLifeAPI.Data
                     return TextOr(element.GroupCategory, "No category");
                 case CarboHeading.Material:
                     return TextOr(element.Material == null ? "" : element.Material.Name, "No material");
+                case CarboHeading.MaterialType:
+                    return TextOr(element.Material == null ? "" : element.Material.Category, "No material type");
                 case CarboHeading.Level:
                     return TextOr(element.LevelName, NoLevel);
                 case CarboHeading.Phase:
@@ -178,6 +349,12 @@ namespace CarboLifeAPI.Data
                     return element.isSubstructure ? "Substructure" : "Superstructure";
                 case CarboHeading.AdditionalData:
                     return TextOr(element.AdditionalData, "No additional data");
+                case CarboHeading.ElementName:
+                    return TextOr(element.Name, "No element name");
+                case CarboHeading.ModelMaterial:
+                    return TextOr(element.IsTypedVolume ? "" : element.MaterialName, "No model material");
+                case CarboHeading.Grade:
+                    return TextOr(element.Grade, "No grade");
                 default:
                     return "";
             }
@@ -219,6 +396,13 @@ namespace CarboLifeAPI.Data
                 default:
                     return 0;
             }
+        }
+
+        /// <summary>There can be hundreds of these, so they go by the alphabet.</summary>
+        private static string HeadingText(CarboGroup row, CarboHeading by)
+        {
+            return by == CarboHeading.ElementName || by == CarboHeading.ModelMaterial || by == CarboHeading.Grade
+                ? GetHeading(row, by) : "";
         }
 
         /// <summary>The elevation of every level heading.</summary>

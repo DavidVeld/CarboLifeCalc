@@ -190,5 +190,135 @@ namespace CarboLifeTests
             Assert.Equal(new[] { "Ground", "First" }, Headings(rows, CarboHeading.Level));
             Assert.Equal(new[] { 2.0, 4.0 }, rows.Select(r => r.EC));
         }
+
+        /// <summary>Of the three elements of TwoLevels, two on First, and a heavier group without a level.</summary>
+        private static CarboProject ToSort()
+        {
+            CarboProject project = TwoLevels();
+            CarboGroup second = AddSecondGroup(project);
+            second.AllElements[0].Volume = 5;
+            project.getGroupList[0].Description = "Slabs";
+            second.Description = "columns";
+            project.CalculateProject();
+            return project;
+        }
+
+        [Theory]
+        [InlineData(CarboRowSort.EC, true, "No level,First,Ground")]
+        [InlineData(CarboRowSort.EC, false, "Ground,First,No level")]
+        [InlineData(CarboRowSort.Volume, true, "No level,First,Ground")]
+        //A sum of these means nothing, so the levels stay from the bottom up.
+        [InlineData(CarboRowSort.Waste, true, "Ground,First,No level")]
+        [InlineData(CarboRowSort.Description, true, "Ground,First,No level")]
+        public void Quantities_sort_the_headings_too(CarboRowSort sort, bool descending, string headings)
+        {
+            List<CarboGroup> rows = ToSort().GetRows(CarboHeading.Level, CarboHeading.None, sort, descending);
+
+            Assert.Equal(headings.Split(','), Headings(rows, CarboHeading.Level));
+        }
+
+        [Theory]
+        [InlineData(CarboRowSort.EC, true, "columns,Slabs,Slabs")]
+        [InlineData(CarboRowSort.Waste, false, "Slabs,Slabs,columns")]
+        [InlineData(CarboRowSort.Description, false, "columns,Slabs,Slabs")]
+        [InlineData(CarboRowSort.Description, true, "Slabs,Slabs,columns")]
+        public void Rows_sort_under_their_heading(CarboRowSort sort, bool descending, string descriptions)
+        {
+            CarboProject project = ToSort();
+            project.getGroupList[1].Category = "Test";
+
+            List<CarboGroup> rows = project.GetRows(CarboHeading.Category, CarboHeading.Level, CarboRowSort.None);
+            Assert.Equal(3, rows.Count);
+
+            rows = project.GetRows(CarboHeading.None, CarboHeading.None, sort, descending);
+            Assert.Equal(descriptions.Split(',').Distinct(), rows.Select(r => r.Description));
+
+            rows = project.GetRows(CarboHeading.Category, CarboHeading.None, sort, descending);
+            Assert.Equal(descriptions.Split(',').Distinct(), rows.Select(r => r.Description));
+        }
+
+        [Fact]
+        public void Every_column_sorts_and_none_changes_a_result()
+        {
+            CarboProject project = ToSort();
+            double before = project.EC;
+
+            foreach (CarboRowSort sort in System.Enum.GetValues(typeof(CarboRowSort)))
+            {
+                foreach (CarboHeading by in System.Enum.GetValues(typeof(CarboHeading)))
+                {
+                    List<CarboGroup> rows = project.GetRows(by, CarboHeading.Level, sort, true);
+
+                    Assert.Equal(by == CarboHeading.ElementName ? 4 : 3, rows.Count);
+                    Assert.Equal(before, rows.Sum(r => r.EC), Precision);
+                }
+            }
+
+            project.CalculateProject();
+            Assert.Equal(before, project.EC, Precision);
+            Assert.Equal(2, project.getGroupList.Count);
+        }
+
+        [Theory]
+        [InlineData("", "1,2,3,4")]
+        [InlineData("  ", "1,2,3,4")]
+        [InlineData("GROUND", "3")]
+        [InlineData("slabs first", "1,2")]
+        [InlineData("second material", "4")]
+        [InlineData("element 2", "2")]
+        [InlineData("ground columns", "")]
+        public void The_filter_finds_the_elements_with_every_word(string filter, string ids)
+        {
+            CarboProject project = ToSort();
+
+            List<CarboGroup> rows = project.GetRows(CarboHeading.Category, CarboHeading.None, CarboRowSort.None, false, filter);
+
+            Assert.Equal(ids, string.Join(",", rows.SelectMany(r => r.AllElements).Select(e => e.Id)));
+        }
+
+        [Fact]
+        public void Changing_a_filtered_row_changes_only_what_was_found()
+        {
+            CarboProject project = ToSort();
+            CarboGroup found = project.GetRows(CarboHeading.Category, CarboHeading.None, CarboRowSort.None, false, "ground").Single();
+            Assert.True(found.IsPart);
+            Assert.Equal(2, found.EC, Precision);
+
+            project.GetOwnGroup(found).Waste = 50;
+            project.CalculateProject();
+
+            //4 on First, 3 on Ground and 5 m³ with 50% waste.
+            Assert.Equal(4 + 3 + 15, project.EC, Precision);
+        }
+
+        [Fact]
+        public void Separated_rows_are_groups_that_say_what_they_were_under()
+        {
+            CarboProject project = ToSort();
+            double before = project.EC;
+
+            foreach (CarboGroup row in project.GetRows(CarboHeading.Level))
+                project.SeparateRow(row, CarboProject.GetHeading(row, CarboHeading.Level));
+
+            project.CalculateProject();
+
+            Assert.Equal(before, project.EC, Precision);
+            Assert.Equal(new[] { "Slabs - First", "Slabs - Ground", "columns" }, project.getGroupList.Select(g => g.Description));
+            Assert.All(project.GetRows(CarboHeading.Level), r => Assert.False(r.IsPart));
+        }
+
+        [Fact]
+        public void The_new_headings_go_by_the_alphabet()
+        {
+            CarboProject project = TwoLevels();
+            IReadOnlyList<CarboElement> elements = project.getGroupList.Single().AllElements;
+            elements[0].Grade = "C40";
+            elements[1].Grade = "C30";
+
+            Assert.Equal(new[] { "C30", "C40", "No grade" },
+                Headings(project.GetRows(CarboHeading.Grade), CarboHeading.Grade));
+            Assert.Equal(new[] { "Element 1", "Element 2", "Element 3" },
+                Headings(project.GetRows(CarboHeading.ElementName), CarboHeading.ElementName));
+        }
     }
 }

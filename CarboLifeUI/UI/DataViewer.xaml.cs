@@ -4,6 +4,7 @@ using CarboLifeAPI.Data;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
@@ -57,6 +58,9 @@ namespace CarboLifeUI.UI
 
                 if (CarboLifeProject != null)
                 {
+                    if (IsVisible)
+                        RecallHeadings();
+
                     //A project Is loaded, Proceed to next
                     SetupInterFace();
                     HideRibbonThing();
@@ -114,9 +118,27 @@ namespace CarboLifeUI.UI
         {
             CarboGroup carboGroup = (CarboGroup)dgv_Overview.SelectedItem;
             if (carboGroup != null)
-            {
-                dgv_Elements.ItemsSource = carboGroup.AllElements;
-            }
+                ShowElements(carboGroup);
+        }
+
+        /// <summary>Shows the elements of a row, sorted by the column that was clicked before.</summary>
+        private void ShowElements(CarboGroup row)
+        {
+            List<SortDescription> sorting = dgv_Elements.Items.SortDescriptions.ToList();
+            Dictionary<DataGridColumn, ListSortDirection?> marks = dgv_Elements.Columns.ToDictionary(c => c, c => c.SortDirection);
+
+            dgv_Elements.ItemsSource = row == null ? null : row.AllElements;
+
+            if (row == null || sorting.Count == 0)
+                return;
+
+            dgv_Elements.Items.SortDescriptions.Clear();
+
+            foreach (SortDescription sort in sorting)
+                dgv_Elements.Items.SortDescriptions.Add(sort);
+
+            foreach (DataGridColumn column in dgv_Elements.Columns)
+                column.SortDirection = marks[column];
         }
 
         /// <summary>
@@ -172,7 +194,7 @@ namespace CarboLifeUI.UI
             // Confirm deletion
             var confirm = MessageBox.Show(
                 $"Are you sure you want to delete {selectedGroups.Count} group(s)?" + (selectedGroups.Any(g => g.IsPart)
-                    ? " Of a group that is under several headings, only the selected part is deleted." : ""),
+                    ? " Of a group that is under several headings, or not shown whole because of the filter, only the selected part is deleted." : ""),
                 "Confirm Deletion",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
@@ -255,7 +277,15 @@ namespace CarboLifeUI.UI
                 totals = CarboLifeProject.getTotalsGroup().EC;
             }
 
-            lbl_Total.Content = "TOTAL: " + Math.Round(totals, 2) + " tCO₂e";
+            string text = "TOTAL: " + Math.Round(totals, 2) + " tCO₂e";
+
+            if (string.IsNullOrWhiteSpace(txt_Filter.Text) == false)
+            {
+                text += "      FILTERED: " + Math.Round(rows.Sum(r => r.EC), 2) + " tCO₂e in " + rows.Count + (rows.Count == 1 ? " row" : " rows")
+                    + ". The rest is not shown, but it is in the total.";
+            }
+
+            lbl_Total.Content = text;
         }
 
         /// <summary>
@@ -306,7 +336,7 @@ namespace CarboLifeUI.UI
                     dgv_Overview.SelectedItems.Add(row);
 
                 //The element grid below follows the selection, so put it back too.
-                dgv_Elements.ItemsSource = selected.Count == 0 ? null : selected[0].AllElements;
+                ShowElements(selected.FirstOrDefault());
 
                 SetVerticalScrollOffset(dgv_Overview, scrollOffset);
             }
@@ -411,6 +441,8 @@ namespace CarboLifeUI.UI
         private void Mnu_NewGroup_Click(object sender, RoutedEventArgs e)
         {
             CarboLifeProject.CreateNewGroup();
+            //A new group has nothing to be found by.
+            txt_Filter.Text = "";
             ApplyAndRefresh();
         }
 
@@ -625,22 +657,24 @@ namespace CarboLifeUI.UI
 
         private void Mnu_PurgeElements_Click(object sender, RoutedEventArgs e)
         {
-            CarboGroup carboGroup = (CarboGroup)dgv_Overview.SelectedItem;
-            if (carboGroup != null)
+            List<CarboGroup> selected = dgv_Overview.SelectedItems.OfType<CarboGroup>().Where(g => g.AllElements.Count > 0).ToList();
+
+            if (selected.Count == 0)
             {
-                if (carboGroup.AllElements.Count > 0)
-                {
-                    MessageBoxResult result = MessageBox.Show("Do you really want to remove all elements from this collection? This action can NOT be undone", "Warning", MessageBoxButton.YesNo, MessageBoxImage.Stop);
-                    if (result == MessageBoxResult.Yes)
-                    {
-                        CarboLifeProject.PurgeElements(CarboLifeProject.GetOwnGroup(carboGroup));
-                    }
-                }
-                else
-                {
-                    MessageBoxResult result = MessageBox.Show("This collection contains no elements", "Warning", MessageBoxButton.YesNo, MessageBoxImage.Stop);
-                }
+                MessageBox.Show("Please select one or more rows with elements.", "Purge elements", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
             }
+
+            MessageBoxResult result = MessageBox.Show("Do you really want to replace the " + selected.Sum(g => g.AllElements.Count) + " elements in " +
+                (selected.Count == 1 ? "this row" : "these " + selected.Count + " rows") + " by their volume? The link with the model is lost.",
+                "Purge elements", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+
+            if (result != MessageBoxResult.Yes)
+                return;
+
+            foreach (CarboGroup row in selected)
+                CarboLifeProject.PurgeElements(CarboLifeProject.GetOwnGroup(row));
+
             ApplyAndRefresh();
         }
 
@@ -721,6 +755,12 @@ namespace CarboLifeUI.UI
 
         private void Mnu_Metaldeck_Click(object sender, RoutedEventArgs e)
         {
+            if (dgv_Overview.SelectedItems.Count > 1)
+            {
+                MessageBox.Show("Please select a single group", "Metal deck", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
             CarboGroup carboGroup = (CarboGroup)dgv_Overview.SelectedItem;
 
             if (carboGroup != null)
@@ -758,10 +798,14 @@ namespace CarboLifeUI.UI
             { "None", CarboHeading.None },
             { "Category", CarboHeading.Category },
             { "Material", CarboHeading.Material },
+            { "Material type", CarboHeading.MaterialType },
             { "Level", CarboHeading.Level },
             { "Phase", CarboHeading.Phase },
             { "Substructure", CarboHeading.Substructure },
-            { "Additional data", CarboHeading.AdditionalData }
+            { "Additional data", CarboHeading.AdditionalData },
+            { "Element name", CarboHeading.ElementName },
+            { "Model material", CarboHeading.ModelMaterial },
+            { "Grade", CarboHeading.Grade }
         };
 
         private CarboHeading groupBy = CarboHeading.Category;
@@ -789,6 +833,9 @@ namespace CarboLifeUI.UI
             groupBy = GetHeadingChoice(gal_GroupBy);
             thenBy = GetHeadingChoice(gal_ThenBy);
 
+            if (groupBy == CarboHeading.None)
+                groupBy = thenBy;
+
             if (thenBy == groupBy)
                 thenBy = CarboHeading.None;
 
@@ -796,6 +843,159 @@ namespace CarboLifeUI.UI
             rowView = null;
 
             refreshData(selection);
+
+            if (headingsRecalled == true)
+                CarboSettings.RememberHeadings(gal_GroupBy.SelectedValue as string, gal_ThenBy.SelectedValue as string);
+        }
+
+        private bool headingsRecalled = false;
+
+        /// <summary>Starts with the headings the user had the last time.</summary>
+        private void RecallHeadings()
+        {
+            if (headingsRecalled == true)
+                return;
+
+            CarboSettings settings = new CarboSettings().Load();
+
+            if (headings.ContainsKey(settings.tableGroupBy ?? ""))
+                gal_GroupBy.SelectedValue = settings.tableGroupBy;
+
+            if (headings.ContainsKey(settings.tableThenBy ?? ""))
+                gal_ThenBy.SelectedValue = settings.tableThenBy;
+
+            headingsRecalled = true;
+        }
+
+        // ---- Sorting and filtering ----
+
+        private CarboRowSort sortBy = CarboRowSort.None;
+        private bool sortDescending = false;
+
+        /// <summary>
+        /// Sorts by the column that was clicked: numbers from the largest, text from A. The second
+        /// click turns it round and the third goes back to the order of the project. Not left to
+        /// the grid, which would sort through the headings.
+        /// </summary>
+        private void Dgv_Overview_Sorting(object sender, DataGridSortingEventArgs e)
+        {
+            e.Handled = true;
+
+            CarboRowSort clicked;
+
+            if (Enum.TryParse(e.Column.SortMemberPath, out clicked) == false)
+                return;
+
+            bool firstWay = CarboProject.IsText(clicked) == false;
+
+            if (clicked != sortBy)
+            {
+                sortBy = clicked;
+                sortDescending = firstWay;
+            }
+            else if (sortDescending == firstWay)
+                sortDescending = !firstWay;
+            else
+                sortBy = CarboRowSort.None;
+
+            refreshData();
+        }
+
+        private void MarkSortedColumn()
+        {
+            foreach (DataGridColumn column in dgv_Overview.Columns)
+            {
+                //The percentages go by the same as the total, and one mark is enough.
+                bool isSorted = sortBy != CarboRowSort.None && column.SortMemberPath == sortBy.ToString()
+                    && column.Header.ToString().StartsWith("%") == false;
+
+                column.SortDirection = isSorted == false ? (ListSortDirection?)null
+                    : sortDescending ? ListSortDirection.Descending : ListSortDirection.Ascending;
+            }
+        }
+
+        private DispatcherTimer filterDelay;
+
+        /// <summary>Filters when the user stops typing for a moment.</summary>
+        private void Txt_Filter_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (filterDelay == null)
+            {
+                filterDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+                filterDelay.Tick += (s, args) =>
+                {
+                    filterDelay.Stop();
+                    refreshData();
+                };
+            }
+
+            filterDelay.Stop();
+            filterDelay.Start();
+        }
+
+        private void Btn_CollapseAll_Click(object sender, RoutedEventArgs e)
+        {
+            closedHeadings.Clear();
+
+            foreach (RowKey key in rows.Select(KeyOf))
+            {
+                closedHeadings.Add(key.Heading);
+
+                if (thenBy != CarboHeading.None)
+                    closedHeadings.Add(key.Heading + "\n" + key.InnerHeading);
+            }
+
+            refreshData();
+        }
+
+        private void Btn_ExpandAll_Click(object sender, RoutedEventArgs e)
+        {
+            closedHeadings.Clear();
+            refreshData();
+        }
+
+        /// <summary>
+        /// Gives the selected rows that are part of a group a group of their own, with what they
+        /// were found under in the description.
+        /// </summary>
+        private void Mnu_SeparateRows_Click(object sender, RoutedEventArgs e)
+        {
+            List<CarboGroup> parts = dgv_Overview.SelectedItems.OfType<CarboGroup>().Where(r => r.IsPart).ToList();
+
+            if (parts.Count == 0)
+            {
+                MessageBox.Show("Please select rows that are only part of a group." + Environment.NewLine + Environment.NewLine +
+                    "To get those, choose what to group by, a level for example, or type something in the filter.",
+                    "Separate rows", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            //Named first: every group that is made leaves less of the one it came from.
+            List<string> names = parts.Select(NameOfPart).ToList();
+            List<RowKey> selection = new List<RowKey>();
+
+            for (int i = 0; i < parts.Count; i++)
+                selection.Add(new RowKey { GroupId = CarboLifeProject.SeparateRow(parts[i], names[i]).Id });
+
+            ApplyAndRefresh(selection);
+        }
+
+        /// <summary>The headings that tell a part from the rest of its group, and the filter.</summary>
+        private string NameOfPart(CarboGroup part)
+        {
+            IReadOnlyList<CarboElement> all = CarboLifeProject.getGroupList.First(g => g.Id == part.Id).AllElements;
+            List<string> names = new List<string>();
+
+            foreach (CarboHeading by in new[] { groupBy, thenBy })
+            {
+                if (all.Select(e => CarboProject.GetHeading(e, by)).Distinct().Count() > 1)
+                    names.Add(CarboProject.GetHeading(part, by));
+            }
+
+            if (names.Count == 0)
+                names.Add(txt_Filter.Text.Trim());
+
+            return string.Join(", ", names);
         }
 
         private static CarboHeading GetHeadingChoice(RibbonGallery gallery)
@@ -816,7 +1016,8 @@ namespace CarboLifeUI.UI
                 return;
 
             rows.Clear();
-            rows.AddRange(CarboLifeProject.GetRows(groupBy, thenBy));
+            rows.AddRange(CarboLifeProject.GetRows(groupBy, thenBy, sortBy, sortDescending, txt_Filter.Text));
+            MarkSortedColumn();
 
             if (rowView != null)
             {
@@ -832,12 +1033,17 @@ namespace CarboLifeUI.UI
             }
 
             rowView = new ListCollectionView(rows);
-            rowView.GroupDescriptions.Add(new PropertyGroupDescription(null, new HeadingConverter(groupBy)));
+
+            if (groupBy != CarboHeading.None)
+                rowView.GroupDescriptions.Add(new PropertyGroupDescription(null, new HeadingConverter(groupBy)));
 
             if (thenBy != CarboHeading.None)
                 rowView.GroupDescriptions.Add(new PropertyGroupDescription(null, new HeadingConverter(thenBy)));
 
             dgv_Overview.ItemsSource = rowView;
+
+            //The grid takes the marks off for a new list.
+            MarkSortedColumn();
         }
 
         private class HeadingConverter : IValueConverter
@@ -1184,32 +1390,6 @@ namespace CarboLifeUI.UI
             }
         }
 
-        private void RoundValue(object sender, RoutedEventArgs e)
-        {
-            TextBlock tb = ((TextBlock)sender);
-
-            // do anything with textblock    
-            if (tb.Text != null)
-            {
-                double value = DataExportUtils.ReadCsvDouble(tb.Text);
-                string textValue = Math.Round(value, 3).ToString(CultureInfo.InvariantCulture);
-                tb.Text = textValue;
-            }
-        }
-
-        private void PercentValue(object sender, RoutedEventArgs e)
-        {
-            TextBlock tb = ((TextBlock)sender);
-
-            // do anything with textblock    
-            if (tb.Text != null)
-            {
-                double value = DataExportUtils.ReadCsvDouble(tb.Text);
-
-                tb.Text = Math.Round(value, 2).ToString() + " % ";
-            }
-        }
-
         private void mnu_MapElements_Click(object sender, RoutedEventArgs e)
         {
             //Same call the Revit import makes when the user asks for the mapper straight after
@@ -1286,10 +1466,13 @@ namespace CarboLifeUI.UI
         private void btn_EditAdvanced_Click(object sender, RoutedEventArgs e)
         {
 
-            CarboGroup carboGroup = (CarboGroup)dgv_Overview.SelectedItem;
+            List<CarboGroup> selected = dgv_Overview.SelectedItems.OfType<CarboGroup>().ToList();
 
-            if (carboGroup != null)
+            if (selected.Count > 0)
             {
+                CarboGroup carboGroup = selected[0];
+                CarboGroup before = carboGroup.Clone() as CarboGroup;
+
                 //The editor writes into the group as each box loses focus, so it gets a copy:
                 //handed the live group, Cancel kept every change.
                 GroupAdvancedEditor advancedEditor = new GroupAdvancedEditor(carboGroup.Clone() as CarboGroup, CarboLifeProject.CarboDatabase);
@@ -1298,14 +1481,35 @@ namespace CarboLifeUI.UI
                 if (advancedEditor.isAccepted == true)
                 {
                     CarboGroup edited = advancedEditor.group;
-                    carboGroup = CarboLifeProject.GetOwnGroup(carboGroup);
 
-                    carboGroup.Correction = edited.Correction;
-                    carboGroup.CorrectionDescription = edited.CorrectionDescription;
-                    carboGroup.Waste = edited.Waste;
-                    carboGroup.WasteDescription = edited.WasteDescription;
-                    carboGroup.Additional = edited.Additional;
-                    carboGroup.AdditionalDescription = edited.AdditionalDescription;
+                    //Only what was changed. The window shows the first row, and the other rows keep
+                    //what they have for the rest.
+                    bool correction = edited.Correction != before.Correction || edited.CorrectionDescription != before.CorrectionDescription;
+                    bool waste = edited.Waste != before.Waste || edited.WasteDescription != before.WasteDescription;
+                    bool additional = edited.Additional != before.Additional || edited.AdditionalDescription != before.AdditionalDescription;
+
+                    foreach (CarboGroup row in correction || waste || additional ? selected : new List<CarboGroup>())
+                    {
+                        CarboGroup group = CarboLifeProject.GetOwnGroup(row);
+
+                        if (correction)
+                        {
+                            group.Correction = edited.Correction;
+                            group.CorrectionDescription = edited.CorrectionDescription;
+                        }
+
+                        if (waste)
+                        {
+                            group.Waste = edited.Waste;
+                            group.WasteDescription = edited.WasteDescription;
+                        }
+
+                        if (additional)
+                        {
+                            group.Additional = edited.Additional;
+                            group.AdditionalDescription = edited.AdditionalDescription;
+                        }
+                    }
                 }
             }
             else

@@ -61,9 +61,7 @@ namespace CarboLifeUI.UI
     /// does not surface in the grid - a volume summed from model elements arrives as
     /// 1.9999999 rather than 2.
     ///
-    /// Trailing zeros are dropped, which matches the DataViewer's RoundValue handler used
-    /// by the Total Volume, Density, Mass and CO2e columns, so a bound column looks the
-    /// same as its neighbours.
+    /// Trailing zeros are dropped.
     /// </summary>
     public class RoundTo3DecimalsConverter : NumberConverter
     {

@@ -6,6 +6,20 @@
     <!-- DATAGRID VIEWER -->
     <!--#ffd8cf-->
     
+    <!-- A header with a background of its own loses the arrow Windows draws for a sorted column. -->
+    <DataTemplate x:Key="SortedUpHeader">
+        <StackPanel Orientation="Horizontal">
+            <TextBlock Text="{Binding}"/>
+            <TextBlock Text="▲" FontSize="10" Margin="4,3,0,0"/>
+        </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="SortedDownHeader">
+        <StackPanel Orientation="Horizontal">
+            <TextBlock Text="{Binding}"/>
+            <TextBlock Text="▼" FontSize="10" Margin="4,3,0,0"/>
+        </StackPanel>
+    </DataTemplate>
+
     <Style x:Key="DataGridColumnHeaderStyle" TargetType="{x:Type DataGridColumnHeader}"  >
         <Setter Property="Background" Value="#ffd8cf"></Setter>
         <Setter Property="Foreground" Value="Black" />
@@ -15,6 +29,14 @@
         <Setter Property="FontSize" Value="13" />
         <Setter Property="FontWeight" Value="Bold" />
         <Setter Property="SeparatorBrush" Value="Black"></Setter>
+        <Style.Triggers>
+            <Trigger Property="SortDirection" Value="Ascending">
+                <Setter Property="ContentTemplate" Value="{StaticResource SortedUpHeader}"/>
+            </Trigger>
+            <Trigger Property="SortDirection" Value="Descending">
+                <Setter Property="ContentTemplate" Value="{StaticResource SortedDownHeader}"/>
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <Style x:Key="DataGridDataStyle" TargetType="{x:Type DataGridCell}"  >
